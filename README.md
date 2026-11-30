@@ -36,7 +36,8 @@ Kiro Gateway 把 Kiro 企业账号接入本机网关，供 Claude Code CLI 和 C
   - **Codex CLI**：请退出旧终端中的 `codex` 进程后重新运行；若本机驻留了旧的后台守护进程（`~/.codex/packages/app-server-daemon/.../codex.exe`）导致仍报 `401`，结束该残留进程后再启动即可。
 - **推理档位（Reasoning Effort）与报错排查**：
   - Codex Desktop 在选中模型后可直接从输入框下方菜单切换档位；Codex CLI 可通过 `-m "kiro/claude-opus-5.5" -c model_reasoning_effort=high` 指定单次会话档位。
-  - 请仅使用目标模型实际支持的档位（例如 `kiro/claude-opus-5.5` 支持 `low`、`medium`、`high`、`xhigh`、`max`，**不支持 `none`**）。若 `config.toml` 或旧对话线程残留了模型不支持的档位（如 `model_reasoning_effort = "none"`），请求会被校验拦截并在客户端显示 `upstream provider rejected the request`（可在网关控制台日志查看具体原因，将档位切换为 `medium` / `high` 等有效值并新建对话即可恢复）。
+  - 档位以当前账号的 Kiro 目录为准。若日志是 `does not support requested effort`，请改选该行列出的档位；`none` 是一个显式值，并不等于省略参数。
+  - 在 v0.4.16，`Kiro catalog does not declare native effort support` 表示网关无法从目录确认档位，即使模型可以对话也会拒绝携带 effort 的请求。`0.4.17-dev.1` 兼容版对 Codex 的 `/v1/responses` 请求改为省略 effort，仍向同一账号、同一模型发送请求。请求日志会显示 `Codex effort omitted`，并区分目录中未列出模型或模型没有可用档位声明。已有明确声明时仍严格校验；目录查询失败或 Kiro 拒绝生成时不会当作成功。
 - **联网搜索说明**：网关采用纯 HTTPS 直连 Kiro，不依赖 Kiro IDE 或 Kiro CLI。客户端默认携带可选 `WebSearch` / `web_search` 工具声明不会影响正常对话与本地工具调用；显式强制要求执行托管联网搜索的请求会返回 HTTP 400。
 
 ## 在线更新

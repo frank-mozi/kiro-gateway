@@ -156,6 +156,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, dialect core
 	req.Metadata = core.RequestMetadata{
 		ClientKind:    client,
 		SourceDialect: dialect,
+		TraceStep:     tr.step,
 		APIKeyID:      key.ID,
 		TenantID:      tenantID,
 		ProjectID:     key.ProjectID,

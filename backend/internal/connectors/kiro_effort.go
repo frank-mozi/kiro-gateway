@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,7 +68,7 @@ func (c *Kiro) nativeEffort(ctx context.Context, req *core.ChatRequest, creds co
 	if level == "" || req.ClientThinkingType == "disabled" {
 		return nil, nil
 	}
-	models, err := c.listModels(ctx, creds, isKiroExternalIDP(creds))
+	models, err := c.ListEffortModels(ctx, creds)
 	if err != nil {
 		return nil, fmt.Errorf("cannot verify Kiro effort capabilities: %w", err)
 	}
@@ -75,8 +76,13 @@ func (c *Kiro) nativeEffort(ctx context.Context, req *core.ChatRequest, creds co
 	reject := func(msg string) error {
 		return &core.ProviderError{Kind: core.ErrBadRequest, Scope: core.FailureScopeRequest, StatusCode: 400, Provider: c.id, Model: id, Message: msg}
 	}
+	missing := "Model was not listed in this account's effort catalog."
 	for _, model := range models {
-		if model.ID != id || model.kiroEffortSchema == "" {
+		if model.ID != id {
+			continue
+		}
+		missing = "Model was listed without a usable native effort declaration."
+		if model.kiroEffortSchema == "" {
 			continue
 		}
 		path, adaptive, levels, err := parseKiroEffortSpec(model.kiroEffortSchema)
@@ -96,6 +102,15 @@ func (c *Kiro) nativeEffort(ctx context.Context, req *core.ChatRequest, creds co
 			}
 			return fields, nil
 		}
+	}
+	if req.Metadata.SourceDialect == core.DialectOpenAIResponses && req.Metadata.ClientKind == "codex" {
+		// Desktop may send effort even when its model picker offers no levels.
+		const notice = "Codex effort omitted; using the Kiro model default"
+		if req.Metadata.TraceStep != nil {
+			req.Metadata.TraceStep(notice, missing)
+		}
+		slog.WarnContext(ctx, notice, "model", id, "reason", missing, "request_id", req.Metadata.RequestID)
+		return nil, nil
 	}
 	return nil, reject("Kiro catalog does not declare native effort support for " + id + "; omit effort to use the Kiro default")
 }

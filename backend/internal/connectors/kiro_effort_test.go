@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,6 +13,94 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/transform"
 	"github.com/stretchr/testify/require"
 )
+
+func TestKiroCodexCatalogDefault(t *testing.T) {
+	const catalog = `{"models":[{"modelId":"gpt-5.6-sol"},{"modelId":"declared","additionalModelRequestFieldsSchema":{"properties":{"reasoning":{"properties":{"effort":{"enum":["low","high"]}}}}}}]}`
+	for _, tt := range []struct {
+		name, model, effort, listing, notice string
+		listStatus, generationStatus         int
+		wantErr                              bool
+	}{
+		{"listed without schema", "gpt-5.6-sol", "high", catalog, "listed without", 200, 200, false},
+		{"absent from catalog", "claude-opus-5.5", "none", catalog, "not listed", 200, 200, false},
+		{"declared effort forwarded", "declared", "high", catalog, "", 200, 200, false},
+		{"invalid declared level", "declared", "none", catalog, "", 200, 0, true},
+		{"catalog denied", "gpt-5.6-sol", "high", `{}`, "", 403, 0, true},
+		{"invalid catalog envelope", "gpt-5.6-sol", "high", `{}`, "", 200, 0, true},
+		{"invalid schema", "gpt-5.6-sol", "high", `{"models":[{"modelId":"gpt-5.6-sol","additionalModelRequestFieldsSchema":"broken"}]}`, "", 200, 0, true},
+		{"generation denied", "claude-opus-5.5", "none", catalog, "not listed", 200, 403, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := (transform.OpenAIResponsesCodec{}).ParseRequest([]byte(`{"model":"` + tt.model + `","input":"hello","reasoning":{"effort":"` + tt.effort + `"}}`))
+			require.NoError(t, err)
+			var notices []string
+			req.Metadata = core.RequestMetadata{SourceDialect: core.DialectOpenAIResponses, ClientKind: "codex",
+				TraceStep: func(message, detail string) { notices = append(notices, message+" "+detail) }}
+			listed, sent := 0, 0
+			previous := sharedClient
+			t.Cleanup(func() { sharedClient = previous })
+			const profile = "arn:aws:codewhisperer:us-east-1:123456789012:profile/test"
+			sharedClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				resp := &http.Response{Header: make(http.Header)}
+				require.Equal(t, "Bearer fixture", r.Header.Get("Authorization"))
+				if r.Method == http.MethodGet {
+					listed++
+					require.Equal(t, "management.us-east-1.kiro.dev", r.URL.Host)
+					require.Equal(t, profile, r.URL.Query().Get("profileArn"))
+					resp.StatusCode, resp.Body = tt.listStatus, io.NopCloser(strings.NewReader(tt.listing))
+					return resp, nil
+				}
+				sent++
+				require.Equal(t, http.MethodPost, r.Method)
+				require.Equal(t, "generation.invalid", r.URL.Host)
+				raw, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				var body map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal(raw, &body))
+				require.JSONEq(t, `"`+profile+`"`, string(body["profileArn"]))
+				require.Contains(t, string(body["conversationState"]), `"modelId":"`+tt.model+`"`)
+				require.NotContains(t, string(raw), "max_thinking_length")
+				if tt.notice != "" {
+					require.NotContains(t, body, "additionalModelRequestFields")
+				} else {
+					require.JSONEq(t, `{"reasoning":{"effort":"high"}}`, string(body["additionalModelRequestFields"]))
+				}
+				resp.StatusCode = tt.generationStatus
+				if resp.StatusCode == http.StatusOK {
+					frames := append(encodeEventStreamFrame("assistantResponseEvent", []byte(`{"content":"Local test reply."}`)), encodeEventStreamFrame("messageStopEvent", []byte(`{}`))...)
+					resp.Body = io.NopCloser(bytes.NewReader(frames))
+				} else {
+					resp.Body = io.NopCloser(strings.NewReader(`{"message":"access denied"}`))
+				}
+				return resp, nil
+			})}
+			reply, err := NewKiro("kiro", "https://generation.invalid").Chat(context.Background(), req, core.Credentials{
+				AccessToken: "fixture", Extra: map[string]string{"kiro_auth_method": "external_idp", "kiro_profile_arn": profile},
+			})
+			if tt.wantErr {
+				require.Error(t, err)
+				if tt.generationStatus == http.StatusForbidden {
+					require.Equal(t, http.StatusForbidden, core.AsProviderError(err).StatusCode)
+				}
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "Local test reply.", reply.Message.TextContent())
+			}
+			require.Equal(t, 1, listed)
+			if tt.generationStatus == 0 {
+				require.Zero(t, sent)
+			} else {
+				require.Equal(t, 1, sent)
+			}
+			if tt.notice == "" {
+				require.Empty(t, notices)
+			} else {
+				require.Len(t, notices, 1)
+				require.Contains(t, notices[0], tt.notice)
+			}
+		})
+	}
+}
 
 func TestKiroNativeEffortWire(t *testing.T) {
 	const catalog = `{"models":[

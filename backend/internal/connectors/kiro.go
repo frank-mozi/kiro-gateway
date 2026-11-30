@@ -392,6 +392,11 @@ func (c *Kiro) ListModels(ctx context.Context, creds core.Credentials) ([]ModelS
 	return c.listModels(ctx, creds, false)
 }
 
+// ListEffortModels selects the same account-bound catalog for the picker and generation.
+func (c *Kiro) ListEffortModels(ctx context.Context, creds core.Credentials) ([]ModelSpec, error) {
+	return c.listModels(ctx, creds, isKiroExternalIDP(creds))
+}
+
 func (c *Kiro) listModels(ctx context.Context, creds core.Credentials, effortCatalog bool) ([]ModelSpec, error) {
 	token := kiroAPIKey(creds)
 	if token == "" {
@@ -454,6 +459,9 @@ func (c *Kiro) listModels(ctx context.Context, creds core.Credentials, effortCat
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("kiro: ListModels: parse: %w", err)
+	}
+	if resp.Models == nil {
+		return nil, fmt.Errorf("kiro: ListModels: response missing models array")
 	}
 
 	var out []ModelSpec

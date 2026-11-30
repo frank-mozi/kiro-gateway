@@ -25,6 +25,30 @@ func (s *modelRatesSource) ListModels(context.Context, core.Credentials) ([]conn
 	return s.models, nil
 }
 
+type pickerEffortSource struct{ modelRatesSource }
+
+func (*pickerEffortSource) ListEffortModels(context.Context, core.Credentials) ([]connectors.ModelSpec, error) {
+	return []connectors.ModelSpec{{ID: "gpt-5.6-sol", Name: "Kiro effort catalog name"}}, nil
+}
+
+func TestCodexPickerUsesEffortCatalogAfterDiscovery(t *testing.T) {
+	s, db := newCustomProviderTestServer(t)
+	s.liveModels = newLiveModelCache()
+	source := &pickerEffortSource{modelRatesSource{models: []connectors.ModelSpec{{ID: "gpt-5.6-sol", Name: "Discovery only"}}}}
+	old := connectors.GetLiveModelSource("kiro")
+	connectors.RegisterLiveModelSource("kiro", source)
+	t.Cleanup(func() { connectors.RegisterLiveModelSource("kiro", old) })
+	account := store.Account{ID: "picker-test", TenantID: adminTenant, Provider: "kiro", AuthKind: "oauth"}
+	require.NoError(t, s.vault.Seal(&account, vault.NewSecret{AccessToken: "test"}))
+	require.NoError(t, db.Accounts().Create(t.Context(), account))
+	s.providerModelInfos(t.Context(), "kiro", core.ServiceLLM, false, 0)
+	meta := s.resolveCodexModelMetadata(t.Context(), "kiro/gpt-5.6-sol")
+	require.NotNil(t, meta)
+	require.Equal(t, "Kiro effort catalog name", meta.DisplayName)
+	require.True(t, meta.EffortKnown)
+	require.Equal(t, 1, source.calls)
+}
+
 func TestProviderModelRatesEnrichStaticEntries(t *testing.T) {
 	s, db := newCustomProviderTestServer(t)
 	rate := 1.25

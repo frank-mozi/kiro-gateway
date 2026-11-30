@@ -15,6 +15,7 @@ import (
 
 	"github.com/mydisha/keirouter/backend/internal/clitools"
 	"github.com/mydisha/keirouter/backend/internal/connectors"
+	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/crypto"
 	"github.com/mydisha/keirouter/backend/internal/transform"
 )
@@ -204,8 +205,10 @@ func (s *Server) resolveCodexModelMetadata(ctx context.Context, model string) *c
 }
 
 func (s *Server) kiroLiveModelSpecs(ctx context.Context) []connectors.ModelSpec {
-	src := connectors.GetLiveModelSource("kiro")
-	if src == nil || s.accounts == nil || s.vault == nil || s.liveModels == nil {
+	src, ok := connectors.GetLiveModelSource("kiro").(interface {
+		ListEffortModels(context.Context, core.Credentials) ([]connectors.ModelSpec, error)
+	})
+	if !ok || s.accounts == nil || s.vault == nil || s.liveModels == nil {
 		return nil
 	}
 	accs, err := s.accounts.ListByProvider(ctx, adminTenant, "kiro")
@@ -226,10 +229,10 @@ func (s *Server) kiroLiveModelSpecs(ctx context.Context) []connectors.ModelSpec 
 		if oerr != nil {
 			continue
 		}
-		models, done := s.liveModels.list(egressCtx, "kiro\x00"+acc.ID+"\x00"+acc.UpdatedAt.String(), false, 5*time.Second, func(fetchCtx context.Context) ([]connectors.ModelSpec, error) {
+		models, done := s.liveModels.list(egressCtx, "kiro-effort\x00"+acc.ID+"\x00"+acc.UpdatedAt.String(), false, 5*time.Second, func(fetchCtx context.Context) ([]connectors.ModelSpec, error) {
 			fetchCtx, cancel := context.WithTimeout(fetchCtx, 10*time.Second)
 			defer cancel()
-			return src.ListModels(fetchCtx, creds)
+			return src.ListEffortModels(fetchCtx, creds)
 		})
 		if done && len(models) > 0 {
 			return models

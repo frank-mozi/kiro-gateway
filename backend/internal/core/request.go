@@ -150,6 +150,8 @@ type RequestMetadata struct {
 	ClientBetas []string
 	// SourceDialect is the wire format the client used.
 	SourceDialect Dialect
+	// TraceStep records a nonterminal diagnostic on this request's console timeline.
+	TraceStep func(message, detail string) `json:"-"`
 	// APIKeyID is the id of the authenticated KeiRouter key (for metering/audit).
 	APIKeyID string
 	// TenantID / ProjectID scope the request for multi-tenant deployments.
