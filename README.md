@@ -13,6 +13,56 @@ Kiro Gateway 把 Kiro 企业账号接入本机网关，供 Claude Code CLI 和 C
 
 **Kiro 企业认证不需要 Google 或 iFlow 凭据。** Gemini CLI、Antigravity 和 iFlow 的独立 OAuth 登录入口默认关闭。如需使用某个入口，请在网关进程的环境中配置自己的 OAuth 应用：分别以 `KIRO_GATEWAY_GEMINI_CLI`、`KIRO_GATEWAY_ANTIGRAVITY` 或 `KIRO_GATEWAY_IFLOW` 为前缀，同时设置 `_CLIENT_ID` 和 `_CLIENT_SECRET`，然后重启。不要把值写进源码或分发包。
 
+## 命令行参数
+
+不带参数运行等同于 `portable`（绿色版模式）。常用命令：
+
+```text
+kiro-gateway                        # 绿色版模式，自动打开控制台
+kiro-gateway portable --port 20311  # 指定回环端口（1024-65535）
+kiro-gateway portable --no-browser  # 不自动打开浏览器
+kiro-gateway version                # 输出版本号
+kiro-gateway help                   # 查看全部命令
+```
+
+`start`、`tray`、`bootstrap` 等命令沿用上游 KeiRouter 的普通部署模式，使用配置文件和密码登录，不属于绿色版的使用流程。
+
+## 安装目录结构
+
+绿色版启动器在安装根目录下创建以下目录：
+
+| 路径 | 内容 |
+|---|---|
+| `data/` | SQLite 数据库、`master.key`、Kiro 登录凭据和网关访问令牌 |
+| `releases/` | 在线更新下载并解压的各版本程序 |
+| `downloads/` | 更新过程中的临时文件 |
+| `backups/` | 每次升级前的 `data/` 备份，升级失败时用于回滚 |
+| `logs/gateway.log` | 网关进程日志，启动失败时优先查看 |
+| `current.json` | 当前启用版本的指针，由启动器维护，不要手动编辑 |
+
+启动器强制网关只监听 `127.0.0.1` 并使用 SQLite。`data/`、`backups/`、`logs/` 均包含敏感信息。
+
+## 本地 API
+
+基础地址为 `http://127.0.0.1:20180`。模型接口需要网关访问令牌，可通过 `Authorization: Bearer <令牌>` 或 `x-api-key: <令牌>` 传递。令牌在“Claude 设置”或“Codex 设置”保存时自动生成，也可以在控制台的令牌管理页创建。它只用于访问本地网关，不是 Kiro 凭据。
+
+| 接口 | 用途 |
+|---|---|
+| `POST /v1/messages` | Anthropic Messages（Claude Code 使用） |
+| `POST /v1/responses` | OpenAI Responses（Codex 使用） |
+| `POST /v1/chat/completions` | OpenAI Chat Completions，供其他兼容客户端使用 |
+| `GET /v1/models` | 模型列表 |
+| `GET /healthz` | 健康检查，无需令牌 |
+
+模型 ID 使用 `kiro/<模型名>` 形式，例如 `kiro/claude-opus-5.5`。控制台点“停止”后，模型接口返回 `503`，管理页面和已开始的请求不受影响。
+
+```bash
+curl http://127.0.0.1:20180/v1/chat/completions \
+  -H "Authorization: Bearer <网关令牌>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"kiro/claude-opus-5.5","messages":[{"role":"user","content":"hello"}]}'
+```
+
 ## 客户端使用与操作注意事项
 
 ### 1. 网关目录与登录持久化（避免重复登录与 401）
@@ -40,6 +90,18 @@ Kiro Gateway 把 Kiro 企业账号接入本机网关，供 Claude Code CLI 和 C
   - 在 v0.4.16，`Kiro catalog does not declare native effort support` 表示网关无法从目录确认档位，即使模型可以对话也会拒绝携带 effort 的请求。`0.4.17-dev.1` 兼容版对 Codex 的 `/v1/responses` 请求改为省略 effort，仍向同一账号、同一模型发送请求。请求日志会显示 `Codex effort omitted`，并区分目录中未列出模型或模型没有可用档位声明。已有明确声明时仍严格校验；目录查询失败或 Kiro 拒绝生成时不会当作成功。
 - **联网搜索说明**：网关采用纯 HTTPS 直连 Kiro，不依赖 Kiro IDE 或 Kiro CLI。客户端默认携带可选 `WebSearch` / `web_search` 工具声明不会影响正常对话与本地工具调用；显式强制要求执行托管联网搜索的请求会返回 HTTP 400。
 
+## 常见问题
+
+| 现象 | 处理方式 |
+|---|---|
+| 浏览器没有自动打开 | 手动访问 <http://127.0.0.1:20180/>；端口被占用时用 `portable --port <端口>` 换一个 |
+| 启动后窗口立即退出 | 查看安装目录下的 `logs/gateway.log` |
+| 客户端报 `401 invalid API key` | 网关目录变了或令牌被撤销。在“Claude 设置”或“Codex 设置”重新保存，并彻底重启客户端 |
+| 客户端报 `503` | 模型 API 处于暂停状态，在控制台点“启动” |
+| 账号显示“待重连” | Kiro 凭据过期或被企业策略撤销，重新点“认证” |
+| `This version of Kiro is no longer supported` | 升级到 0.4.13 或更高版本 |
+| 模型列表为空或缺少某个模型 | 在模型设置里点“刷新模型”；实际可用模型取决于账号权限 |
+
 ## 在线更新
 
 支持在线更新的启动器从本仓库的最新正式 Release 读取签名清单。用户确认后，网关只下载当前平台的升级包，验证 Ed25519 签名和 SHA-256，再备份数据并重启。更新源和发布者公钥可以在“检查更新 → 高级选项”配置。旧启动器的一次性迁移见[绿色版使用说明](./deploy/PORTABLE.md)。
@@ -58,6 +120,45 @@ go build -trimpath -o kiro-gateway.exe ./backend/cmd/keirouter
 ```
 
 启动时需要可执行文件旁的 `frontend/dist`。开发构建用于本地验证，不能代替带正式版本号和签名的发布包。
+
+常用检查：
+
+```powershell
+go test ./backend/...
+npm.cmd --prefix frontend run typecheck
+```
+
+### 打包发布
+
+`scripts/build-portable.py` 在 Windows 上一次构建 Windows x64、Linux x64 和 Intel macOS 三个绿色包，并生成签名更新源。需要 Python 3.11+、Go 和 Node.js：
+
+```powershell
+python scripts/build-portable.py 0.4.18 --notices <依赖许可证目录> --key <离线签名私钥> --notes "发布说明"
+```
+
+输出在 `dist/portable-<版本>/`：
+
+- `kiro-gateway_portable-<版本>_<平台>_amd64.zip` 或 `.tar.gz`：首次安装包。
+- `update-feed/`：`manifest.json`、各平台升级 ZIP、`checksums.txt` 和 `publisher-public-key.txt`。
+- `kiro-gateway_update-feed-<版本>.zip`：更新源归档。
+
+脚本会验证清单签名并逐个核对 SHA-256，目标目录已存在时拒绝覆盖。不传 `--key` 会生成临时密钥，只适合本地测试：其公钥与已发布版本不同，已安装的网关会拒绝这次更新。正式私钥用 `kiro-gateway release keygen --out <路径>` 生成，保存在代码库和构建目录之外。
+
+### 代码结构
+
+后端 Go 模块路径仍为 `github.com/mydisha/keirouter/backend`，便于合并上游更新。与 Kiro Gateway 相关的主要代码：
+
+| 路径 | 内容 |
+|---|---|
+| `backend/cmd/keirouter/` | 入口和命令行，`portable.go` 为绿色版与发布命令 |
+| `backend/internal/portable/` | 绿色版启动器：进程管理、在线更新、签名校验、备份与回滚 |
+| `backend/internal/oauth/kiro_enterprise.go` | Kiro 企业组织登录 |
+| `backend/internal/connectors/kiro*.go` | Kiro 上游连接器、模型目录和推理档位处理 |
+| `backend/internal/clitools/` | Claude Code、Codex 等客户端配置的读写 |
+| `backend/internal/gateway/` | HTTP 路由、鉴权和管理接口，`gateway_control.go` 控制模型 API 启停 |
+| `frontend/src/pages/Manager.tsx` | 中文控制台主页面 |
+| `frontend/src/pages/KiroEnterpriseAuth.tsx`、`PortableUpdates.tsx` | 认证和在线更新面板 |
+| `scripts/build-portable.py` | 发布打包脚本 |
 
 ## 许可证
 

@@ -27,14 +27,15 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
     void qc.invalidateQueries({ queryKey: ["update-check"] });
     void qc.invalidateQueries({ queryKey: ["gateway-control"] });
   };
+  const checkOnline = () => void perform("检查在线更新", async () => {
+    try { accept(await api.portableCheck()); }
+    finally { void qc.invalidateQueries({ queryKey: ["portable-status"] }); }
+  });
   useEffect(() => {
     if (checked.current || !state) return;
     checked.current = true;
     if (state.managed && state.source.repository && ["idle", "checked", "check_failed"].includes(state.phase)) {
-      void perform("检查在线更新", async () => {
-        try { accept(await api.portableCheck()); }
-        finally { void qc.invalidateQueries({ queryKey: ["portable-status"] }); }
-      });
+      checkOnline();
     }
   }, [state, perform, qc]);
 
@@ -48,7 +49,11 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
   return <div className="manager-form">
     <p>在线检查 GitHub Releases 上的最新稳定版。确认安装后才会下载当前平台的升级包，并验证发布者签名和文件校验值。</p>
     <p>当前版本：<strong>{state.current}</strong> · 在线发布版本：<strong>{state.checked_at ? state.latest : "尚未成功检查"}</strong></p>
-    <p role="status">{phaseNames[state.phase] ?? state.phase}{state.checked_at && ` · 最近成功检查 ${new Date(state.checked_at).toLocaleString()}`}</p>
+    <div className="manager-model-status">
+      <p role="status">{phaseNames[state.phase] ?? state.phase}{state.checked_at && ` · 最近成功检查 ${new Date(state.checked_at).toLocaleString()}`}</p>
+      <button type="button" className="manager-advanced" disabled={busy || updating || status.isError}
+        onClick={checkOnline}>检查在线更新</button>
+    </div>
     {status.isError && <p role="alert">{updating ? "正在重启或暂时无法连接，恢复后会继续读取状态。" : `无法读取状态：${status.error.message}`}</p>}
     {state.error && <div className="manager-error" role="alert">{state.error}</div>}
     {state.notes && <pre className="manager-release-notes">{state.notes}</pre>}
@@ -57,11 +62,6 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
         disabled={busy || updating || status.isError} onSave={(source) => void perform("保存发布源", async () => accept(await api.portableSource(source)))} />
     </details>
     <div className="manager-update-actions">
-      <button className="manager-primary" disabled={busy || updating || status.isError}
-        onClick={() => void perform("检查在线更新", async () => {
-          try { accept(await api.portableCheck()); }
-          finally { void qc.invalidateQueries({ queryKey: ["portable-status"] }); }
-        })}>检查在线更新</button>
       <button className="manager-primary" disabled={busy || updating || status.isError || !state.update_available}
         onClick={() => void (async () => {
           if (!await confirm({

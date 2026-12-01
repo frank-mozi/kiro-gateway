@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, Select } from "radix-ui";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../components/ui/tooltip";
-import { Activity, Braces, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
+import { Activity, Braces, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
 import { api, type EndpointSettings } from "../lib/api";
 import { useConfirm } from "../components/ui/confirm-dialog";
 import { PortableUpdates } from "./PortableUpdates";
@@ -217,6 +217,19 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
 }) {
   const query = useQuery({ queryKey: ["manager-cli", toolId], queryFn: () => api.cliTool(toolId), staleTime: 0 });
   const catalog = useQuery(kiroModelQuery);
+  const [showRefreshFeedback, setShowRefreshFeedback] = useState(false);
+  const refreshing = catalog.isFetching || showRefreshFeedback;
+  const updatedAt = catalog.dataUpdatedAt ? new Date(catalog.dataUpdatedAt) : null;
+  useEffect(() => {
+    if (!showRefreshFeedback) return;
+    // Keep a fast loopback refresh visible without delaying the actual request.
+    const timer = window.setTimeout(() => setShowRefreshFeedback(false), 500);
+    return () => window.clearTimeout(timer);
+  }, [showRefreshFeedback]);
+  function refreshModels() {
+    setShowRefreshFeedback(true);
+    void catalog.refetch({ cancelRefetch: false });
+  }
   const confirm = useConfirm();
   const [url, setURL] = useState(baseUrl);
   const [model, setModel] = useState("");
@@ -316,8 +329,14 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
     {manualModel && <label>自定义模型 ID<input required value={model} onChange={(e) => setModel(e.target.value)} placeholder="kiro/模型ID" autoComplete="off" spellCheck={false} /></label>}
     {!manualModel && selected !== model && <p>保留已有配置：<code>{model}</code>。新选择使用基础模型 ID。</p>}
     <div className="manager-model-status">
-      <p role="status">{catalog.isFetching ? "正在刷新模型目录…" : `网关目录 ${modelOptions.size} 个模型。展开后悬停或用方向键查看各模式倍率。`}</p>
-      <button type="button" className="manager-advanced" disabled={catalog.isFetching || busy} onClick={() => void catalog.refetch()}>刷新模型</button>
+      <p role="status">
+        {refreshing ? "正在刷新模型目录…" : updatedAt ? <>网关目录 {modelOptions.size} 个模型 · 最近更新：<time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString("zh-CN", { hour12: false })}</time></> : "尚未成功加载模型目录。"}
+        <br />展开后悬停或用方向键查看各模式倍率。
+      </p>
+      <button type="button" className="manager-advanced disabled:grayscale" disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshModels}>
+        <RefreshCw size={14} aria-hidden="true" className={refreshing ? "motion-safe:animate-spin" : undefined} />
+        {refreshing ? "刷新中…" : "刷新模型"}
+      </button>
     </div>
     {catalog.isError && <p className="manager-error" role="alert">模型目录加载失败：{catalog.error.message}。可以重试或手动输入模型 ID。</p>}
     {!catalog.isPending && !catalog.isError && !modelOptions.size && <p>当前目录为空；可手动输入已确认可用的模型 ID。</p>}
