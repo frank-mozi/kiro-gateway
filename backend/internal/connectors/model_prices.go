@@ -264,9 +264,9 @@ func buildModelPricingTable() []ModelPrice {
 // these are retail-equivalent estimates of the underlying model (e.g. Claude
 // Sonnet/Opus), surfaced so usage statistics can display an approximate cost.
 //
-// The recorded model ID is the client-facing string with synthetic suffixes
-// intact (-thinking, -agentic, -thinking-agentic), so each base model is
-// expanded into all four variants at the same rate. GPT 5.6 variants are
+// The recorded model ID is the client-facing string. The catalog lists base
+// IDs only, but legacy suffixed IDs (-thinking, -agentic, -thinking-agentic)
+// still route and appear in usage history, so each keeps the base rate. GPT 5.6 variants are
 // derived from the OpenAI list price in currentOfficialModelPrices.
 func kiroModelPrices() []ModelPrice {
 	// base holds one logical model and its rate; variants are generated below.
@@ -318,8 +318,8 @@ func kiroModelPrices() []ModelPrice {
 			})
 		}
 	}
-	// "auto" only exposes base + -thinking variants in the catalog; it maps to
-	// Sonnet 4.6 as a neutral default since Kiro picks the model server-side.
+	// "auto" (and its legacy -thinking ID) maps to Sonnet 4.6 as a neutral
+	// default since Kiro picks the model server-side.
 	out = append(out,
 		ModelPrice{Provider: "kiro", Model: "auto", InputPerM: sonnetIn, OutputPerM: sonnetOut, CachedInputPerM: sonnetCached, CacheWritePerM: sonnetWrite},
 		ModelPrice{Provider: "kiro", Model: "auto-thinking", InputPerM: sonnetIn, OutputPerM: sonnetOut, CachedInputPerM: sonnetCached, CacheWritePerM: sonnetWrite},

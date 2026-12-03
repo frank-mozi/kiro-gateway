@@ -132,6 +132,64 @@ func TestKiro_RenderRequest_ThinkingSuffix(t *testing.T) {
 	}
 }
 
+func renderKiroContent(t *testing.T, req *core.ChatRequest) (content, modelID string) {
+	t.Helper()
+	body, err := KiroCodec{}.RenderRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]any
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatal(err)
+	}
+	cm := env["conversationState"].(map[string]any)["currentMessage"].(map[string]any)["userInputMessage"].(map[string]any)
+	return cm["content"].(string), cm["modelId"].(string)
+}
+
+func TestKiro_RenderRequest_AgenticDefault(t *testing.T) {
+	const marker = "CHUNKED WRITE PROTOCOL"
+	hi := []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}
+	tools := []core.Tool{{Name: "Write", Description: "write a file", Parameters: json.RawMessage(`{"type":"object"}`)}}
+	for _, tc := range []struct {
+		name    string
+		model   string
+		tools   []core.Tool
+		agentic bool
+	}{
+		{"base model with tools", "claude-opus-4.8", tools, true},
+		{"base model without tools", "claude-opus-4.8", nil, false},
+		{"auto with tools", "auto", tools, true},
+		{"legacy agentic suffix without tools", "claude-opus-4.8-agentic", nil, true},
+		{"legacy thinking-agentic suffix", "claude-opus-4.8-thinking-agentic", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content, modelID := renderKiroContent(t, &core.ChatRequest{Model: tc.model, Messages: hi, Tools: tc.tools})
+			if got := strings.Contains(content, marker); got != tc.agentic {
+				t.Errorf("agentic prompt present = %v, want %v", got, tc.agentic)
+			}
+			if strings.Count(content, marker) > 1 {
+				t.Errorf("agentic prompt injected more than once")
+			}
+			if want := KiroBaseModel(tc.model); modelID != want {
+				t.Errorf("modelId = %q, want %q", modelID, want)
+			}
+		})
+	}
+}
+
+func TestKiro_RenderRequest_HostedSearchOnlyIsNotAgentic(t *testing.T) {
+	// Optional hosted search tools are stripped before rendering, so they must
+	// not switch on the chunked-write prompt for plain chat.
+	content, _ := renderKiroContent(t, &core.ChatRequest{
+		Model:    "claude-opus-4.8",
+		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}},
+		Tools:    []core.Tool{{Name: "web_search", Raw: json.RawMessage(`{"type":"web_search_20250305","name":"web_search"}`)}},
+	})
+	if strings.Contains(content, "CHUNKED WRITE PROTOCOL") {
+		t.Errorf("hosted search alone should not enable the agentic prompt")
+	}
+}
+
 func TestKiro_RenderRequest_ToolsAndHistory(t *testing.T) {
 	req := &core.ChatRequest{
 		Model: "claude-sonnet-4.5",

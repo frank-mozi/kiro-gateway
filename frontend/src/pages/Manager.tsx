@@ -101,7 +101,7 @@ export function ManagerPage() {
   });
   const loadModels = () => perform("查看模型", async () => {
     const result = await qc.fetchQuery({ ...kiroModelQuery, staleTime: 0 });
-    append(`Kiro 网关模型目录 · ${result.models.length} 项\n包含上游动态结果、静态配置和派生别名；不代表账号实时授权清单。\n${result.models.map((m) => `kiro/${m.id}  ${m.name}`).join("\n") || "当前目录为空。"}`);
+    append(`Kiro 网关模型目录 · ${result.models.length} 项\n包含上游动态结果和静态配置，每个模型一项；不代表账号实时授权清单。\n${result.models.map((m) => `kiro/${m.id}  ${m.name}`).join("\n") || "当前目录为空。"}`);
   });
   const clearLogs = async () => {
     if (!await confirm({
@@ -331,7 +331,7 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
     <div className="manager-model-status">
       <p role="status">
         {refreshing ? "正在刷新模型目录…" : updatedAt ? <>网关目录 {modelOptions.size} 个模型 · 最近更新：<time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString("zh-CN", { hour12: false })}</time></> : "尚未成功加载模型目录。"}
-        <br />展开后悬停或用方向键查看各模式倍率。
+        <br />展开后悬停或用方向键查看积分倍率。
       </p>
       <button type="button" className="manager-advanced disabled:grayscale" disabled={refreshing || busy} aria-busy={refreshing} onClick={refreshModels}>
         <RefreshCw size={14} aria-hidden="true" className={refreshing ? "motion-safe:animate-spin" : undefined} />

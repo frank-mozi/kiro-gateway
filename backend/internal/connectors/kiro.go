@@ -385,9 +385,10 @@ type kiroModelEntry struct {
 	} `json:"tokenLimits"`
 }
 
-// ListModels fetches the live Kiro model catalog and expands each upstream
-// model into synthetic variants (-thinking, -agentic, -thinking-agentic).
-// Implements LiveModelSource.
+// ListModels fetches the live Kiro model catalog, one entry per upstream
+// model. Legacy -thinking/-agentic suffixes are still accepted on requests but
+// are not listed: tool requests get the agentic prompt by default and
+// reasoning is controlled with effort. Implements LiveModelSource.
 func (c *Kiro) ListModels(ctx context.Context, creds core.Credentials) ([]ModelSpec, error) {
 	return c.listModels(ctx, creds, false)
 }
@@ -483,17 +484,7 @@ func (c *Kiro) listModels(ctx context.Context, creds core.Credentials, effortCat
 			display = "Kiro " + display
 		}
 
-		isAuto := upstream == "auto"
-
-		// Base model.
 		out = append(out, ModelSpec{ID: upstream, Name: display, Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier, kiroEffortSchema: string(m.EffortSchema)})
-		// Thinking variant.
-		out = append(out, ModelSpec{ID: upstream + "-thinking", Name: display + " (Thinking)", Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier})
-		// Agentic variant (skip for auto — Kiro picks model server-side).
-		if !isAuto {
-			out = append(out, ModelSpec{ID: upstream + "-agentic", Name: display + " (Agentic)", Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier})
-			out = append(out, ModelSpec{ID: upstream + "-thinking-agentic", Name: display + " (Thinking + Agentic)", Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier})
-		}
 	}
 	storeKiroModels(cacheKey, out)
 	return out, nil

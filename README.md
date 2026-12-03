@@ -54,7 +54,7 @@ kiro-gateway help                   # 查看全部命令
 | `GET /v1/models` | 模型列表 |
 | `GET /healthz` | 健康检查，无需令牌 |
 
-模型 ID 使用 `kiro/<模型名>` 形式，例如 `kiro/claude-opus-5.5`。控制台点“停止”后，模型接口返回 `503`，管理页面和已开始的请求不受影响。
+模型 ID 使用 `kiro/<模型名>` 形式，例如 `kiro/claude-opus-5.5`。每个模型在列表中只有一项。请求带工具时，网关默认在提示词中加入分块写入协议（单次写入或编辑不超过 350 行，即原 `-agentic` 行为）；推理强度用 effort 控制。旧的 `-thinking`、`-agentic`、`-thinking-agentic` 后缀仍可调用，只是不再出现在列表中。控制台点“停止”后，模型接口返回 `503`，管理页面和已开始的请求不受影响。
 
 ```bash
 curl http://127.0.0.1:20180/v1/chat/completions \

@@ -1069,9 +1069,12 @@ func TestCatalog_AliasResolution(t *testing.T) {
 
 func TestModelsForProvider_ThreeProviders(t *testing.T) {
 	cases := map[string][]string{
-		"kiro":             {"auto", "auto-thinking", "claude-sonnet-4.5", "claude-sonnet-4.5-thinking", "claude-sonnet-4.5-agentic", "claude-sonnet-4.5-thinking-agentic"},
+		"kiro":             {"auto", "claude-sonnet-4.5", "claude-opus-4.8", "gpt-5.6-sol"},
 		"xiaomi-mimo":      {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-omni", "mimo-v2-flash"},
 		"xiaomi-tokenplan": {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-pro", "mimo-v2-omni"},
+	}
+	for _, m := range ModelsForProvider("kiro") {
+		require.NotRegexp(t, `-(thinking|agentic)$`, m.ID, "kiro catalog should list base models only")
 	}
 	for provider, wantModels := range cases {
 		models := ModelsForProvider(provider)
@@ -1093,7 +1096,7 @@ func TestFindModel_ThreeProviders(t *testing.T) {
 		model    string
 	}{
 		{"kiro", "claude-sonnet-4.5"},
-		{"kiro", "claude-sonnet-4.5-thinking"},
+		{"kiro", "claude-opus-4.8"},
 		{"kiro", "auto"},
 		{"xiaomi-mimo", "mimo-v2.5-pro"},
 		{"xiaomi-mimo", "mimo-v2-flash"},

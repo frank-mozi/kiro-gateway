@@ -42,7 +42,8 @@ func TestKiroModelRates(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, models, 4)
+			require.Len(t, models, 1)
+			require.Equal(t, "test-model", models[0].ID)
 			for _, model := range models {
 				require.Equal(t, tt.want, model.RateMultiplier)
 				if tt.want != nil {

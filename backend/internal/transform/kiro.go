@@ -167,7 +167,8 @@ func kiroMaxTokens(req *core.ChatRequest) int {
 }
 
 // kiroAgenticSystemPrompt mirrors KIRO_AGENTIC_SYSTEM_PROMPT (chunked-write
-// protocol) injected for synthetic "-agentic" model variants.
+// protocol). It is injected for every request that carries executable tools,
+// and for legacy "-agentic" model IDs regardless of tools.
 const kiroAgenticSystemPrompt = `# CRITICAL: CHUNKED WRITE PROTOCOL (MANDATORY)
 
 You MUST follow these rules for ALL file operations. Violation causes server timeouts and task failure.
@@ -352,6 +353,9 @@ func (KiroCodec) RenderWithNativeFields(req *core.ChatRequest, profileArn, accou
 		wireReq.Tools = slices.DeleteFunc(slices.Clone(req.Tools), isHostedSearch)
 	}
 	history, current := buildKiroHistory(&wireReq, upstream)
+	// Agentic is the default: the chunked-write protocol only matters when the
+	// model can call tools, so plain chat and title requests stay unchanged.
+	agentic = agentic || len(wireReq.Tools) > 0
 
 	// Compose the final user content with the system prefix.
 	finalContent, _ := current["content"].(string)

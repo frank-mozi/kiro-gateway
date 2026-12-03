@@ -264,33 +264,22 @@ var providerModels = map[string][]ModelSpec{
 		k("@cf/stabilityai/stable-diffusion-xl-base-1.0", "Stable Diffusion XL", core.ServiceImage),
 	},
 	"kiro": {
-		m("auto", "Kiro Auto"), m("auto-thinking", "Kiro Auto (Thinking)"),
-		m("claude-sonnet-5", "Kiro Claude Sonnet 5"), m("claude-sonnet-5-thinking", "Kiro Claude Sonnet 5 (Thinking)"),
-		m("claude-sonnet-5-agentic", "Kiro Claude Sonnet 5 (Agentic)"), m("claude-sonnet-5-thinking-agentic", "Kiro Claude Sonnet 5 (Thinking + Agentic)"),
-		m("claude-sonnet-4.5", "Kiro Claude Sonnet 4.5"), m("claude-sonnet-4.5-thinking", "Kiro Claude Sonnet 4.5 (Thinking)"),
-		m("claude-sonnet-4.5-agentic", "Kiro Claude Sonnet 4.5 (Agentic)"), m("claude-sonnet-4.5-thinking-agentic", "Kiro Claude Sonnet 4.5 (Thinking + Agentic)"),
-		m("claude-haiku-4.5", "Kiro Claude Haiku 4.5"), m("claude-haiku-4.5-thinking", "Kiro Claude Haiku 4.5 (Thinking)"),
-		m("claude-haiku-4.5-agentic", "Kiro Claude Haiku 4.5 (Agentic)"), m("claude-haiku-4.5-thinking-agentic", "Kiro Claude Haiku 4.5 (Thinking + Agentic)"),
-		m("claude-sonnet-4.6", "Kiro Claude Sonnet 4.6"), m("claude-sonnet-4.6-thinking", "Kiro Claude Sonnet 4.6 (Thinking)"),
-		m("claude-sonnet-4.6-agentic", "Kiro Claude Sonnet 4.6 (Agentic)"), m("claude-sonnet-4.6-thinking-agentic", "Kiro Claude Sonnet 4.6 (Thinking + Agentic)"),
-		m("claude-opus-4.5", "Kiro Claude Opus 4.5"), m("claude-opus-4.5-thinking", "Kiro Claude Opus 4.5 (Thinking)"),
-		m("claude-opus-4.5-agentic", "Kiro Claude Opus 4.5 (Agentic)"), m("claude-opus-4.5-thinking-agentic", "Kiro Claude Opus 4.5 (Thinking + Agentic)"),
-		m("claude-opus-4.6", "Kiro Claude Opus 4.6"), m("claude-opus-4.6-thinking", "Kiro Claude Opus 4.6 (Thinking)"),
-		m("claude-opus-4.6-agentic", "Kiro Claude Opus 4.6 (Agentic)"), m("claude-opus-4.6-thinking-agentic", "Kiro Claude Opus 4.6 (Thinking + Agentic)"),
-		m("claude-sonnet-4.7", "Kiro Claude Sonnet 4.7"), m("claude-sonnet-4.7-thinking", "Kiro Claude Sonnet 4.7 (Thinking)"),
-		m("claude-sonnet-4.7-agentic", "Kiro Claude Sonnet 4.7 (Agentic)"), m("claude-sonnet-4.7-thinking-agentic", "Kiro Claude Sonnet 4.7 (Thinking + Agentic)"),
-		m("claude-opus-4.7", "Kiro Claude Opus 4.7"), m("claude-opus-4.7-thinking", "Kiro Claude Opus 4.7 (Thinking)"),
-		m("claude-opus-4.7-agentic", "Kiro Claude Opus 4.7 (Agentic)"), m("claude-opus-4.7-thinking-agentic", "Kiro Claude Opus 4.7 (Thinking + Agentic)"),
-		m("claude-sonnet-4.8", "Kiro Claude Sonnet 4.8"), m("claude-sonnet-4.8-thinking", "Kiro Claude Sonnet 4.8 (Thinking)"),
-		m("claude-sonnet-4.8-agentic", "Kiro Claude Sonnet 4.8 (Agentic)"), m("claude-sonnet-4.8-thinking-agentic", "Kiro Claude Sonnet 4.8 (Thinking + Agentic)"),
-		m("claude-opus-4.8", "Kiro Claude Opus 4.8"), m("claude-opus-4.8-thinking", "Kiro Claude Opus 4.8 (Thinking)"),
-		m("claude-opus-4.8-agentic", "Kiro Claude Opus 4.8 (Agentic)"), m("claude-opus-4.8-thinking-agentic", "Kiro Claude Opus 4.8 (Thinking + Agentic)"),
-		m("gpt-5.6-sol", "Kiro GPT 5.6 Sol"), m("gpt-5.6-sol-thinking", "Kiro GPT 5.6 Sol (Thinking)"),
-		m("gpt-5.6-sol-agentic", "Kiro GPT 5.6 Sol (Agentic)"), m("gpt-5.6-sol-thinking-agentic", "Kiro GPT 5.6 Sol (Thinking + Agentic)"),
-		m("gpt-5.6-terra", "Kiro GPT 5.6 Terra"), m("gpt-5.6-terra-thinking", "Kiro GPT 5.6 Terra (Thinking)"),
-		m("gpt-5.6-terra-agentic", "Kiro GPT 5.6 Terra (Agentic)"), m("gpt-5.6-terra-thinking-agentic", "Kiro GPT 5.6 Terra (Thinking + Agentic)"),
-		m("gpt-5.6-luna", "Kiro GPT 5.6 Luna"), m("gpt-5.6-luna-thinking", "Kiro GPT 5.6 Luna (Thinking)"),
-		m("gpt-5.6-luna-agentic", "Kiro GPT 5.6 Luna (Agentic)"), m("gpt-5.6-luna-thinking-agentic", "Kiro GPT 5.6 Luna (Thinking + Agentic)"),
+		// One entry per model. Legacy -thinking/-agentic suffixed IDs still route;
+		// see transform.resolveKiroModel.
+		m("auto", "Kiro Auto"),
+		m("claude-sonnet-5", "Kiro Claude Sonnet 5"),
+		m("claude-sonnet-4.5", "Kiro Claude Sonnet 4.5"),
+		m("claude-haiku-4.5", "Kiro Claude Haiku 4.5"),
+		m("claude-sonnet-4.6", "Kiro Claude Sonnet 4.6"),
+		m("claude-opus-4.5", "Kiro Claude Opus 4.5"),
+		m("claude-opus-4.6", "Kiro Claude Opus 4.6"),
+		m("claude-sonnet-4.7", "Kiro Claude Sonnet 4.7"),
+		m("claude-opus-4.7", "Kiro Claude Opus 4.7"),
+		m("claude-sonnet-4.8", "Kiro Claude Sonnet 4.8"),
+		m("claude-opus-4.8", "Kiro Claude Opus 4.8"),
+		m("gpt-5.6-sol", "Kiro GPT 5.6 Sol"),
+		m("gpt-5.6-terra", "Kiro GPT 5.6 Terra"),
+		m("gpt-5.6-luna", "Kiro GPT 5.6 Luna"),
 		m("deepseek-3.2", "Kiro DeepSeek 3.2"), m("qwen3-coder-next", "Kiro Qwen3 Coder Next"),
 		m("glm-5", "Kiro GLM 5"), m("MiniMax-M2.5", "Kiro MiniMax M2.5"),
 	},
@@ -544,10 +533,9 @@ func FindModel(providerID, modelID string) (ModelSpec, bool) {
 // The gateway uses this to supplement the static providerModels catalog with
 // live data when an account is connected.
 type LiveModelSource interface {
-	// ListModels fetches the live model catalog from the upstream. The returned
-	// models should already include any synthetic variants (e.g. Kiro's
-	// -thinking/-agentic expansions). The creds carry the access token needed
-	// to authenticate with the upstream.
+	// ListModels fetches the live model catalog from the upstream, including
+	// any synthetic variants the connector chooses to advertise. The creds
+	// carry the access token needed to authenticate with the upstream.
 	ListModels(ctx context.Context, creds core.Credentials) ([]ModelSpec, error)
 }
 
