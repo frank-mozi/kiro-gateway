@@ -126,7 +126,7 @@ export function ManagerPage() {
         <header className="manager-header">
           <div className="manager-brand">
             <div className="manager-mark"><Layers3 aria-hidden="true" /></div>
-            <div><p className="manager-eyebrow">LOCAL AI GATEWAY</p><h1>Kiro Gateway <span>控制台</span></h1></div>
+            <div><p className="manager-eyebrow">LOCAL AI GATEWAY</p><h1>Kiro Gateway <span>控制台</span></h1><p className="manager-slogan" lang="en">Kiro may be terrible, but life goes on.</p></div>
           </div>
           <div className="manager-header-tools">
             <button className="manager-advanced" disabled={!!busy} onClick={() => open("update")}><Download aria-hidden="true" size={15} />检查更新</button>

@@ -26,6 +26,7 @@ html:has(body.gateway-console) { color-scheme: dark; scrollbar-color: #344c63 #0
 .manager-header h1 { font-size: 24px; font-weight: 600; letter-spacing: -.7px; line-height: 1.4; }
 .manager-header h1 span { color: var(--gateway-muted); font-size: 13px; font-weight: 400; margin-left: 10px; letter-spacing: .06em; }
 .manager-header-tools { gap: 8px; }
+.manager-slogan { color: var(--gateway-muted); font-size: 12px; font-style: italic; letter-spacing: .02em; }
 .manager-advanced { display: inline-flex; align-items: center; justify-content: center; gap: 7px; color: #b8cce1; border: 1px solid var(--gateway-line); background: #101b29; padding: 8px 12px; border-radius: 9px; white-space: nowrap; font-size: 12px; cursor: pointer; transition: background .15s, border-color .15s; }
 .manager-advanced:hover:not(:disabled) { background: #182b3c; border-color: #50728c; }
 .manager-status { display: flex; gap: 18px; align-items: center; border: 1px solid #355069; background: linear-gradient(110deg, #142739, #101b2a 65%); border-radius: 16px; padding: 22px 26px; margin-bottom: 28px; box-shadow: inset 0 1px 0 #ffffff08, 0 12px 32px #0002; }
