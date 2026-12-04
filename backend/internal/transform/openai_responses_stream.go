@@ -181,6 +181,32 @@ type respStreamState struct {
 	toolCustom   map[int]bool
 	toolArgs     map[int]string
 	completed    bool
+	// reasoningID is the open reasoning item, "" when none is open.
+	reasoningID    string
+	reasoningText  string
+	reasoningCount int
+}
+
+// closeReasoning finishes the open reasoning item. Codex drops reasoning
+// items that never receive output_item.done.
+func (s *respStreamState) closeReasoning(emit func(string, map[string]any)) {
+	if s.reasoningID == "" {
+		return
+	}
+	id, text := s.reasoningID, s.reasoningText
+	s.reasoningID, s.reasoningText = "", ""
+	emit("response.reasoning_summary_text.done", map[string]any{
+		"item_id": id, "output_index": 0, "summary_index": 0, "text": text,
+	})
+	emit("response.reasoning_summary_part.done", map[string]any{
+		"item_id": id, "output_index": 0, "summary_index": 0,
+		"part": map[string]any{"type": "summary_text", "text": text},
+	})
+	emit("response.output_item.done", map[string]any{
+		"output_index": 0,
+		"item": map[string]any{"id": id, "type": "reasoning",
+			"summary": []map[string]any{{"type": "summary_text", "text": text}}},
+	})
 }
 
 func respState(state *StreamState) *respStreamState {
@@ -231,6 +257,7 @@ func (OpenAIResponsesCodec) RenderStreamChunk(chunk core.StreamChunk, state *Str
 	switch chunk.Type {
 	case core.ChunkText:
 		ensureStarted()
+		s.closeReasoning(emit)
 		msgID := "msg_" + s.responseID + "_0"
 		if !s.msgAdded {
 			s.msgAdded = true
@@ -252,17 +279,25 @@ func (OpenAIResponsesCodec) RenderStreamChunk(chunk core.StreamChunk, state *Str
 		})
 
 	case core.ChunkThinking:
+		if chunk.Delta == "" {
+			return nil, nil
+		}
 		ensureStarted()
-		rsID := "rs_" + s.responseID + "_0"
-		if _, ok := state.Custom["resp_reasoning_added"]; !ok {
-			state.Custom["resp_reasoning_added"] = true
+		if s.reasoningID == "" {
+			s.reasoningID = fmt.Sprintf("rs_%s_%d", s.responseID, s.reasoningCount)
+			s.reasoningCount++
 			emit("response.output_item.added", map[string]any{
 				"output_index": 0,
-				"item":         map[string]any{"id": rsID, "type": "reasoning", "summary": []any{}},
+				"item":         map[string]any{"id": s.reasoningID, "type": "reasoning", "summary": []any{}},
+			})
+			emit("response.reasoning_summary_part.added", map[string]any{
+				"item_id": s.reasoningID, "output_index": 0, "summary_index": 0,
+				"part": map[string]any{"type": "summary_text", "text": ""},
 			})
 		}
+		s.reasoningText += chunk.Delta
 		emit("response.reasoning_summary_text.delta", map[string]any{
-			"item_id": rsID, "output_index": 0, "summary_index": 0, "delta": chunk.Delta,
+			"item_id": s.reasoningID, "output_index": 0, "summary_index": 0, "delta": chunk.Delta,
 		})
 
 	case core.ChunkToolCall:
@@ -270,6 +305,7 @@ func (OpenAIResponsesCodec) RenderStreamChunk(chunk core.StreamChunk, state *Str
 			return nil, nil
 		}
 		ensureStarted()
+		s.closeReasoning(emit)
 		idx := chunk.Index
 		if chunk.ToolCall.Name != "" {
 			s.toolName[idx] = chunk.ToolCall.Name
@@ -295,7 +331,8 @@ func (OpenAIResponsesCodec) RenderStreamChunk(chunk core.StreamChunk, state *Str
 		}
 
 	case core.ChunkFinish:
-		// Close any open message/tool items, then complete.
+		// Close any open reasoning/message/tool items, then complete.
+		s.closeReasoning(emit)
 		if s.msgAdded {
 			msgID := "msg_" + s.responseID + "_0"
 			emit("response.output_text.done", map[string]any{
@@ -344,6 +381,7 @@ func (OpenAIResponsesCodec) RenderStreamChunk(chunk core.StreamChunk, state *Str
 			return nil, nil
 		}
 		ensureStarted()
+		s.closeReasoning(emit)
 		if !s.completed {
 			s.completed = true
 			emit("response.completed", map[string]any{
@@ -370,15 +408,21 @@ func (OpenAIResponsesCodec) RenderStreamDone(state *StreamState) [][]byte {
 	if s.completed || !s.started {
 		return nil
 	}
+	var events [][]byte
+	emit := func(eventType string, data map[string]any) {
+		s.seq++
+		data["sequence_number"] = s.seq
+		data["type"] = eventType
+		events = append(events, respEvent(eventType, data))
+	}
+	s.closeReasoning(emit)
 	s.completed = true
-	s.seq++
-	return [][]byte{respEvent("response.completed", map[string]any{
-		"type":            "response.completed",
-		"sequence_number": s.seq,
+	emit("response.completed", map[string]any{
 		"response": map[string]any{
 			"id": s.responseID, "object": "response", "status": "completed",
 		},
-	})}
+	})
+	return events
 }
 
 // respEvent formats a Responses API SSE event: "event: <name>\ndata: <json>\n\n".

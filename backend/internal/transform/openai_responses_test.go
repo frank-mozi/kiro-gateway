@@ -290,6 +290,53 @@ func TestResponses_RenderStream_EventSequence(t *testing.T) {
 	require.Contains(t, strings.Join(toStrings(usage), ""), "response.completed")
 }
 
+func respEventTypes(events [][]byte) []string {
+	var out []string
+	for _, ev := range events {
+		line, _, _ := strings.Cut(string(ev), "\n")
+		out = append(out, strings.TrimPrefix(line, "event: "))
+	}
+	return out
+}
+
+func TestResponses_RenderStream_ClosesReasoningItem(t *testing.T) {
+	codec := OpenAIResponsesCodec{}
+	state := &StreamState{Model: "kiro", MessageID: "r1"}
+	var all [][]byte
+	for _, ch := range []core.StreamChunk{
+		{Type: core.ChunkThinking, Delta: "think "},
+		{Type: core.ChunkThinking, Delta: "hard"},
+		{Type: core.ChunkText, Delta: "answer"},
+		{Type: core.ChunkFinish, FinishReason: core.FinishStop},
+	} {
+		events, err := codec.RenderStreamChunk(ch, state)
+		require.NoError(t, err)
+		all = append(all, events...)
+	}
+	all = append(all, codec.RenderStreamDone(state)...)
+	got := strings.Join(respEventTypes(all), ",")
+	require.Equal(t, strings.Join([]string{
+		"response.created", "response.in_progress",
+		"response.output_item.added", "response.reasoning_summary_part.added",
+		"response.reasoning_summary_text.delta", "response.reasoning_summary_text.delta",
+		"response.reasoning_summary_text.done", "response.reasoning_summary_part.done", "response.output_item.done",
+		"response.output_item.added", "response.content_part.added", "response.output_text.delta",
+		"response.output_text.done", "response.output_item.done", "response.completed",
+	}, ","), got)
+	joined := strings.Join(toStrings(all), "")
+	require.Contains(t, joined, `"text":"think hard"`)
+}
+
+func TestResponses_RenderStream_ReasoningOnlyStreamIsClosed(t *testing.T) {
+	codec := OpenAIResponsesCodec{}
+	state := &StreamState{Model: "kiro", MessageID: "r2"}
+	_, err := codec.RenderStreamChunk(core.StreamChunk{Type: core.ChunkThinking, Delta: "x"}, state)
+	require.NoError(t, err)
+	got := respEventTypes(codec.RenderStreamDone(state))
+	require.Equal(t, []string{"response.reasoning_summary_text.done", "response.reasoning_summary_part.done",
+		"response.output_item.done", "response.completed"}, got)
+}
+
 func TestCrossDialect_OpenAIToResponsesRoundTrip(t *testing.T) {
 	body := []byte(`{
 		"model": "gpt-5-codex",
