@@ -38,6 +38,9 @@ func (s *Server) requestBodyLimit() int64 {
 	return config.DefaultMaxRequestBodyBytes
 }
 
+// streamWriteTimeout bounds one write to a streaming client.
+const streamWriteTimeout = 30 * time.Second
+
 // readRequestBody enforces the configured request-body limit and translates a
 // size violation into a precise 413 response instead of an ambiguous 400.
 func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
@@ -491,7 +494,12 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, codec transf
 	// each chunk only when no further chunk is already queued, so a burst of
 	// deltas costs one write+flush syscall pair instead of one per delta,
 	// while a lone delta still reaches the client immediately.
+	rc := http.NewResponseController(w)
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }() // the connection may be reused
 	flushToClient := func() {
+		// A client that stops reading must not hold this goroutine and the
+		// upstream connection forever. Ported from upstream keirouter 1e22e41.
+		_ = rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
 		bw.Flush()
 		flusher.Flush()
 	}
