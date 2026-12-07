@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, Select } from "radix-ui";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../components/ui/tooltip";
-import { Activity, Braces, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
+import { Activity, Braces, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
 import { api, type EndpointSettings } from "../lib/api";
 import { useConfirm } from "../components/ui/confirm-dialog";
 import { PortableUpdates } from "./PortableUpdates";
@@ -85,15 +85,6 @@ export function ManagerPage() {
   };
   const open = (next: PanelName) => { setError(""); setPanel(next); };
   const close = () => { if (!busy) { setPanel(null); setError(""); } };
-  const initialized = async () => {
-    const [state, accountList, tools, keys] = await Promise.all([
-      api.gatewayControl(), api.listAccounts(), api.cliTools(), api.listKeys(),
-    ]);
-    qc.setQueryData(["gateway-control"], state);
-    qc.setQueryData(["manager-accounts"], accountList);
-    const kiro = accountList.accounts.filter((a) => a.provider === "kiro");
-    append(`初始化检查完成\n程序：${state.version} · 监听 ${state.listen_addr}\nKiro 账号：${kiro.length} 个 · 有效网关密钥：${keys.keys.filter((k) => !k.disabled).length} 个\n${tools.tools.filter((t) => t.id === "claude" || t.id === "codex").map((t) => `${t.name}：${t.error ? `检测失败 (${t.error})` : t.installed ? "已检测到" : "未检测到"}；${t.configured ? "已有配置" : "未配置"}`).join("\n")}\n程序已部署，本操作不安装软件、不修改账号或客户端配置。`);
-  };
   const setEnabled = (enabled: boolean) => perform(enabled ? "启动" : "停止", async () => {
     const next = await api.setGatewayControl(enabled);
     qc.setQueryData(["gateway-control"], next);
@@ -143,12 +134,11 @@ export function ManagerPage() {
         </section>
         <div className="manager-section-heading"><h2>工作区</h2><span>连接 Kiro，让本地客户端就绪</span></div>
         <nav className="manager-actions" aria-label="网关操作">
-          <button disabled={!!busy} onClick={() => void perform("初始化检查", initialized)}><CheckCheck aria-hidden="true" /><span>1. 初始化 / 检查</span><small>检查环境与客户端</small></button>
-          <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>2. 认证</span><small>Kiro 企业登录</small></button>
-          <button className="green" disabled={!!busy || stateUnknown || enabled} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>3. 启动</span><small>启用模型 API</small></button>
+          <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>1. 认证</span><small>Kiro 企业登录</small></button>
+          <button className="green" disabled={!!busy || stateUnknown || enabled} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>2. 启动</span><small>启用模型 API</small></button>
           <button className="red" disabled={!!busy || stateUnknown || !enabled} onClick={() => void setEnabled(false)}><Pause aria-hidden="true" /><span>停止</span><small>暂停新的模型请求</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><Terminal aria-hidden="true" /><span>4.1 Claude 设置</span><small>自动配置本地连接</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><Braces aria-hidden="true" /><span>4.2 Codex 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><Terminal aria-hidden="true" /><span>3.1 Claude 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><Braces aria-hidden="true" /><span>3.2 Codex 设置</span><small>自动配置本地连接</small></button>
         </nav>
         <nav className="manager-tools" aria-label="网关工具">
           <button disabled={!!busy} onClick={() => open("proxy")}><Settings2 aria-hidden="true" />代理高级配置</button>
@@ -167,7 +157,7 @@ export function ManagerPage() {
             </div>
           </div>
           <div className="manager-log" ref={logView} tabIndex={0} aria-label="运行日志">
-            {!lines.length && <div className="manager-empty"><Terminal aria-hidden="true" size={28} /><strong>准备就绪，等待活动</strong><p>点击“初始化 / 检查”检查网关，或查看模型目录。</p></div>}
+            {!lines.length && <div className="manager-empty"><Terminal aria-hidden="true" size={28} /><strong>准备就绪，等待活动</strong><p>按“认证 → 启动 → 客户端设置”完成接入，或查看模型目录。</p></div>}
             {lines.map((line) => <div key={line.id} className={`manager-line ${line.level.toLowerCase()}`}><time>[{line.time}]</time><pre>{line.msg}</pre></div>)}
           </div>
         </section>
