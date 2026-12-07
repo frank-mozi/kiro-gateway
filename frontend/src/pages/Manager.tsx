@@ -42,7 +42,16 @@ export function ManagerPage() {
     refetchInterval: live ? 2000 : false, retry: false,
   });
   const kiroAccounts = accounts.data?.accounts.filter((a) => a.provider === "kiro") ?? [];
-  const reconnectAccounts = kiroAccounts.filter((a) => a.needs_reconnect);
+  // The gateway keeps a single Kiro identity; a new login replaces the previous one.
+  const kiroAccount = kiroAccounts[0];
+  const kiroUsable = kiroAccounts.length === 1 && !kiroAccount.disabled && !kiroAccount.needs_reconnect;
+  const kiroSummary = accounts.isError ? "账号读取失败，暂时无法确认登录状态"
+    : accounts.isPending ? "检查账号中…"
+    : !kiroAccount ? "未登录 Kiro · 请先完成认证"
+    : kiroAccounts.length > 1 ? `检测到 ${kiroAccounts.length} 个 Kiro 账号 · 请重新认证，仅保留一个`
+    : kiroAccount.needs_reconnect ? `${kiroAccount.label} · 登录已失效，请重新认证`
+    : kiroAccount.disabled ? `${kiroAccount.label} · 账号已停用`
+    : `已登录 ${kiroAccount.label}`;
   const lines = useMemo(() => {
     const remote: Line[] = (logs.data?.logs ?? []).map((line) => ({
       id: `${logs.data?.epoch}:${line.seq}`, ts: line.ts ?? 0,
@@ -130,12 +139,12 @@ export function ManagerPage() {
             <strong>{stateUnknown ? "正在连接或无法连接管理服务" : enabled ? "模型 API 已启用" : "模型 API 已暂停"}</strong>
             <span>{control.data ? `管理端口 ${control.data.listen_addr} · ${control.data.version}` : "等待状态响应"}</span>
           </div>
-          <div className="manager-account"><ShieldCheck aria-hidden="true" size={20} /><div><p className="manager-eyebrow">KIRO CONNECTION</p>{accounts.isError ? "账号读取失败" : accounts.isPending ? "检查账号中…" : `Kiro 账号 ${kiroAccounts.length} 个 · 待重连 ${reconnectAccounts.length} 个`}</div></div>
+          <div className="manager-account"><ShieldCheck aria-hidden="true" size={20} /><div><p className="manager-eyebrow">KIRO CONNECTION</p>{kiroSummary}</div></div>
         </section>
         <div className="manager-section-heading"><h2>工作区</h2><span>连接 Kiro，让本地客户端就绪</span></div>
         <nav className="manager-actions" aria-label="网关操作">
           <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>1. 认证</span><small>Kiro 企业登录</small></button>
-          <button className="green" disabled={!!busy || stateUnknown || enabled} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>2. 启动</span><small>启用模型 API</small></button>
+          <button className="green" disabled={!!busy || stateUnknown || enabled || !kiroUsable} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>2. 启动</span><small>启用模型 API</small></button>
           <button className="red" disabled={!!busy || stateUnknown || !enabled} onClick={() => void setEnabled(false)}><Pause aria-hidden="true" /><span>停止</span><small>暂停新的模型请求</small></button>
           <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><Terminal aria-hidden="true" /><span>3.1 Claude 设置</span><small>自动配置本地连接</small></button>
           <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><Braces aria-hidden="true" /><span>3.2 Codex 设置</span><small>自动配置本地连接</small></button>
@@ -145,7 +154,7 @@ export function ManagerPage() {
           <button disabled={!!busy} onClick={() => void loadModels()}><Cpu aria-hidden="true" />查看模型</button>
           <button disabled={!!busy} onClick={() => open("usage")}><Activity aria-hidden="true" />Usage · 用量</button>
         </nav>
-        <div className="manager-hint" role="status"><CircleHelp aria-hidden="true" size={14} />{busy ? `${busy}中…` : "“停止”仅暂停新模型请求；管理控制台与正在进行的请求保持可用。"}</div>
+        <div className="manager-hint" role="status"><CircleHelp aria-hidden="true" size={14} />{busy ? `${busy}中…` : !enabled && !kiroUsable && !accounts.isPending ? "需要一个有效的 Kiro 登录才能启动模型 API，请先完成“1. 认证”。" : "“停止”仅暂停新模型请求；管理控制台与正在进行的请求保持可用。"}</div>
         {errors.length > 0 && <div className="manager-error" role="alert">{errors.join(" · ")}</div>}
         <section className="manager-output" aria-label="日志输出">
           <div className="manager-log-heading">
