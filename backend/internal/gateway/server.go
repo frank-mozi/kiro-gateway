@@ -249,7 +249,7 @@ func (s *Server) routes() chi.Router {
 	// rewritten path reaches the real /v1/* routes below.
 	r.Use(collapseDoubleV1)
 	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
+	r.Use(recoverPanics)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: s.cfg.Server.CORSOrigins,
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},

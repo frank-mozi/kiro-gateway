@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/identity"
 	"github.com/mydisha/keirouter/backend/internal/pipeline"
 	"github.com/mydisha/keirouter/backend/internal/store"
@@ -109,6 +112,45 @@ func extractToken(r *http.Request) string {
 		return strings.TrimSpace(k)
 	}
 	return ""
+}
+
+// recoverPanics keeps a handler panic from taking the process down. Once the
+// response has started, the connection is aborted rather than ended cleanly,
+// so the client sees a cut instead of a stream that looks complete. Ported
+// from upstream keirouter cdaa947.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ww := chimiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(rec)
+			}
+			slog.Error("handler panicked", "panic", rec, "path", r.URL.Path, "stack", string(debug.Stack()))
+			if ww.Status() != 0 {
+				panic(http.ErrAbortHandler)
+			}
+			writeDialectError(ww, panicDialect(r.URL.Path), http.StatusInternalServerError, "internal error")
+		}()
+		next.ServeHTTP(ww, r)
+	})
+}
+
+// panicDialect picks the client error envelope for a request path.
+func panicDialect(path string) core.Dialect {
+	switch {
+	case strings.HasPrefix(path, "/v1/messages"):
+		return core.DialectAnthropic
+	case strings.HasPrefix(path, "/v1beta/"):
+		return core.DialectGemini
+	case strings.HasPrefix(path, "/api/") && (strings.HasSuffix(path, "/chat") || strings.HasSuffix(path, "/generate")):
+		return core.DialectOllama
+	default:
+		return core.DialectOpenAI
+	}
 }
 
 // loopbackOnly rejects non-loopback clients when bind-loopback-only is set. This
