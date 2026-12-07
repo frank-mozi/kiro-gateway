@@ -250,6 +250,7 @@ func (s *Server) routes() chi.Router {
 	r.Use(collapseDoubleV1)
 	r.Use(middleware.RequestID)
 	r.Use(recoverPanics)
+	r.Use(s.securityHeaders)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: s.cfg.Server.CORSOrigins,
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
@@ -261,6 +262,9 @@ func (s *Server) routes() chi.Router {
 	if s.portable != nil {
 		r.Handle("/_portable/*", s.portable.ControlHandler(s.versionString()))
 	}
+	// Crawlers are asked to skip the whole instance; see securityHeaders.
+	r.Get("/robots.txt", serveRobots)
+
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
