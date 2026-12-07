@@ -484,7 +484,7 @@ func (c *Kiro) listModels(ctx context.Context, creds core.Credentials, effortCat
 			display = "Kiro " + display
 		}
 
-		out = append(out, ModelSpec{ID: upstream, Name: display, Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier, kiroEffortSchema: string(m.EffortSchema)})
+		out = append(out, ModelSpec{ID: upstream, Name: display, Kind: core.ServiceLLM, RateMultiplier: m.RateMultiplier, MaxInputTokens: max(m.TokenLimits.MaxInputTokens, 0), kiroEffortSchema: string(m.EffortSchema)})
 	}
 	storeKiroModels(cacheKey, out)
 	return out, nil

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mydisha/keirouter/backend/internal/capability"
 	"github.com/mydisha/keirouter/backend/internal/clitools"
 	"github.com/mydisha/keirouter/backend/internal/connectors"
 	"github.com/mydisha/keirouter/backend/internal/core"
@@ -192,6 +193,9 @@ func (s *Server) resolveCodexModelMetadata(ctx context.Context, model string) *c
 	for _, lm := range s.kiroLiveModelSpecs(ctx) {
 		if lm.ID == localID {
 			meta.DisplayName = stripKiroCreditLabel(lm.Name)
+			if lm.MaxInputTokens > 0 {
+				meta.ContextWindow = lm.MaxInputTokens
+			}
 		}
 		if lm.ID == baseID {
 			if meta.DisplayName == "" && localID == baseID {
@@ -200,6 +204,11 @@ func (s *Server) resolveCodexModelMetadata(ctx context.Context, model string) *c
 			meta.EffortLevels = lm.KiroEffortLevels()
 			meta.EffortKnown = true
 		}
+	}
+	if meta.ContextWindow == 0 {
+		// No live limit reported: fall back to the static capability table so
+		// Codex still has a window to auto-compact against.
+		meta.ContextWindow = capability.ResolveProfile("kiro", localID).ContextWindow
 	}
 	return meta
 }

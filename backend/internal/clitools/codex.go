@@ -218,6 +218,12 @@ func ensureCodexModelCatalog(doc map[string]any, slug string, meta *CodexModelMe
 			}
 			changed = true
 		}
+		if meta != nil && meta.ContextWindow > 0 {
+			if _, has := entry["context_window"]; !has {
+				entry["context_window"] = meta.ContextWindow
+				changed = true
+			}
+		}
 		doc["models"] = deduped
 		return changed, nil
 	}
@@ -291,6 +297,11 @@ func newCodexCatalogModel(slug string, meta *CodexModelMetadata) map[string]any 
 	}
 	if len(levels) > 0 {
 		entry["default_reasoning_level"] = defaultCodexReasoningLevel(levels)
+	}
+	if meta != nil && meta.ContextWindow > 0 {
+		// Without context_window Codex never auto-compacts and the upstream
+		// eventually rejects the prompt as too long.
+		entry["context_window"] = meta.ContextWindow
 	}
 	return entry
 }

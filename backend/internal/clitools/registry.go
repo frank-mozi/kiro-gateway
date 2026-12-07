@@ -44,6 +44,9 @@ type CodexModelMetadata struct {
 	Description  string
 	EffortLevels []string
 	EffortKnown  bool
+	// ContextWindow is the model's input-token window. Codex needs it in the
+	// catalog to auto-compact before the upstream rejects an oversized prompt.
+	ContextWindow int
 }
 
 // Tool describes a CLI tool that can be auto-configured to use KeiRouter.

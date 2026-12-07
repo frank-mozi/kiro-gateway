@@ -25,6 +25,8 @@ type ModelSpec struct {
 	Dimensions int `json:"dimensions,omitempty"`
 	// RateMultiplier is a live Kiro credit multiplier, not a per-token USD price.
 	RateMultiplier *float64 `json:"rate_multiplier,omitempty"`
+	// MaxInputTokens is the live upstream input-token limit, when reported.
+	MaxInputTokens   int `json:"max_input_tokens,omitempty"`
 	kiroEffortSchema string
 }
 

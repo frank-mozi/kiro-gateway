@@ -317,9 +317,10 @@ func TestCodexModelCatalogMergeAndDedup(t *testing.T) {
 		APIKey:  testSettings.APIKey,
 		Model:   "kiro/claude-sonnet-5",
 		CodexModel: &CodexModelMetadata{
-			DisplayName:  "Kiro Claude Sonnet 5",
-			EffortLevels: []string{"low", "medium", "high", "xhigh", "max"},
-			EffortKnown:  true,
+			DisplayName:   "Kiro Claude Sonnet 5",
+			EffortLevels:  []string{"low", "medium", "high", "xhigh", "max"},
+			EffortKnown:   true,
+			ContextWindow: 1000000,
 		},
 	}
 	if _, err := r.Configure(ctx, tool, home, sonnet); err != nil {
@@ -344,9 +345,10 @@ func TestCodexModelCatalogMergeAndDedup(t *testing.T) {
 		APIKey:  testSettings.APIKey,
 		Model:   "kiro/claude-opus-5.5",
 		CodexModel: &CodexModelMetadata{
-			DisplayName:  "Kiro Claude Opus 5.5",
-			EffortLevels: []string{"low", "medium", "high", "xhigh", "max"},
-			EffortKnown:  true,
+			DisplayName:   "Kiro Claude Opus 5.5",
+			EffortLevels:  []string{"low", "medium", "high", "xhigh", "max"},
+			EffortKnown:   true,
+			ContextWindow: 1000000,
 		},
 	}
 	if _, err := r.Configure(ctx, tool, home, opus); err != nil {
@@ -375,6 +377,10 @@ func TestCodexModelCatalogMergeAndDedup(t *testing.T) {
 	sonnetEntry := models[1].(map[string]any)
 	if sonnetEntry["display_name"] != "Kiro Claude Sonnet 5" || sonnetEntry["default_reasoning_level"] != "medium" || len(sonnetEntry["supported_reasoning_levels"].([]any)) != 5 {
 		t.Fatalf("unexpected sonnet entry: %#v", sonnetEntry)
+	}
+	// context_window lets Codex auto-compact: set on new entries, backfilled on existing ones.
+	if sonnetEntry["context_window"] != float64(1000000) || opusEntry["context_window"] != float64(1000000) {
+		t.Fatalf("context_window not set: sonnet=%v opus=%v", sonnetEntry["context_window"], opusEntry["context_window"])
 	}
 
 	parsedCfg, _, err := loadTOML(cfgPath)
