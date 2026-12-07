@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, Select } from "radix-ui";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../components/ui/tooltip";
-import { Activity, Braces, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
+import { Activity, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
 import { api, type EndpointSettings } from "../lib/api";
+import { ClaudeIcon, OpenAIIcon } from "../components/BrandIcons";
 import { useConfirm } from "../components/ui/confirm-dialog";
 import { PortableUpdates } from "./PortableUpdates";
 import { KiroEnterpriseAuth } from "./KiroEnterpriseAuth";
@@ -147,8 +148,8 @@ export function ManagerPage() {
           <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>2. 认证</span><small>Kiro 企业登录</small></button>
           <button className="green" disabled={!!busy || stateUnknown || enabled} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>3. 启动</span><small>启用模型 API</small></button>
           <button className="red" disabled={!!busy || stateUnknown || !enabled} onClick={() => void setEnabled(false)}><Pause aria-hidden="true" /><span>停止</span><small>暂停新的模型请求</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><Terminal aria-hidden="true" /><span>4.1 Claude 设置</span><small>自动配置本地连接</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><Braces aria-hidden="true" /><span>4.2 Codex 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><ClaudeIcon aria-hidden="true" className="manager-brand-icon" /><span>4.1 Claude 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><OpenAIIcon aria-hidden="true" className="manager-brand-icon" /><span>4.2 Codex 设置</span><small>自动配置本地连接</small></button>
         </nav>
         <nav className="manager-tools" aria-label="网关工具">
           <button disabled={!!busy} onClick={() => open("proxy")}><Settings2 aria-hidden="true" />代理高级配置</button>

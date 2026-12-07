@@ -43,6 +43,8 @@ html:has(body.gateway-console) { color-scheme: dark; scrollbar-color: #344c63 #0
 .manager-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .manager-actions button { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-height: 112px; padding: 16px; border: 1px solid var(--gateway-line); border-radius: 12px; color: #dfebfb; background: linear-gradient(145deg, #142132, #101a28); text-align: left; cursor: pointer; transition: background .15s, border-color .15s, transform .15s; }
 .manager-actions button > svg { width: 20px; height: 20px; margin-bottom: 5px; color: #8abde8; stroke-width: 1.6; }
+/* Filled brand marks read heavier than outline icons; shrink slightly to match visual weight. */
+.manager-actions button > svg.manager-brand-icon { width: 18px; height: 18px; margin: 1px 1px 6px; }
 .manager-actions button > span { font-size: 13px; font-weight: 550; }
 .manager-actions button > small { font-size: 11px; color: #9dafc5; }
 .manager-actions button:hover:not(:disabled) { background: #192c40; border-color: #638eaf; transform: translateY(-2px); }
