@@ -236,6 +236,8 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
   const [manualModel, setManualModel] = useState(false);
   const [keyMode, setKeyMode] = useState("auto");
   const [key, setKey] = useState("");
+  // Codex auto-compact threshold in K tokens; "" or "0" = Codex default (90% of window).
+  const [compactK, setCompactK] = useState("40");
   const seeded = useRef(false);
   const createdKey = useRef("");
   const [hoverModel, setHoverModel] = useState("");
@@ -282,7 +284,7 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
         apiKey = createdKey.current;
       }
       await api.cliToolConfigure(toolId, { base_url: url.trim(), model: model.trim(), api_key: apiKey,
-        ...(toolId === "codex" && { replace_codex_providers: true }) });
+        ...(toolId === "codex" && { replace_codex_providers: true, auto_compact_token_limit: Math.round(Number(compactK || 0) * 1000) }) });
       createdKey.current = ""; setKey(""); onSaved();
     });
   };
@@ -355,6 +357,11 @@ function ClientForm({ toolId, baseUrl, busy, perform, onSaved }: {
         <p>自动模式会复用有效令牌，没有时自动生成并写入客户端配置。令牌仅用于访问本地网关，不是 Kiro 企业登录凭据。</p>
         <p>配置失败可直接重试，本次生成的令牌会复用。取消后可在令牌管理中撤销未使用的令牌。</p>
         <Link to="/keys"><KeyRound aria-hidden="true" size={14} />管理网关令牌 ↗</Link>
+        {toolId === "codex" && <>
+          <label>自动压缩阈值（K tokens）<input type="number" inputMode="numeric" min={0} max={2000} step={1}
+            value={compactK} onChange={(e) => setCompactK(e.target.value)} aria-describedby="codex-compact-hint" /></label>
+          <p id="codex-compact-hint">写入模型目录的 <code>auto_compact_token_limit</code>：上下文达到该值时 Codex 自动压缩历史。默认 40K，更省额度、对缓存更友好；填 0 恢复 Codex 默认（窗口的 90%）。Codex 会把该值限制在窗口 90% 以内，有效范围 10–2000K。</p>
+        </>}
       </div>
     </details>
     <button className="manager-primary" disabled={busy || !model.trim() || !url.trim()}>保存客户端配置</button>

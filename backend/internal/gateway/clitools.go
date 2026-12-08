@@ -93,6 +93,10 @@ func (s *Server) handleCLIToolConfigure(w http.ResponseWriter, r *http.Request) 
 		// default model.
 		Models                []string `json:"models"`
 		ReplaceCodexProviders bool     `json:"replace_codex_providers"`
+		// AutoCompactTokenLimit is the Codex auto-compact threshold written to
+		// the model catalog. Omitted means defaultCodexAutoCompactTokenLimit;
+		// 0 removes it so Codex compacts at its default 90% of the window.
+		AutoCompactTokenLimit *int `json:"auto_compact_token_limit"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -100,6 +104,18 @@ func (s *Server) handleCLIToolConfigure(w http.ResponseWriter, r *http.Request) 
 	if body.ReplaceCodexProviders && tool.ID() != "codex" {
 		writeError(w, http.StatusBadRequest, "replace_codex_providers is only supported for Codex")
 		return
+	}
+	autoCompact := defaultCodexAutoCompactTokenLimit
+	if body.AutoCompactTokenLimit != nil {
+		if tool.ID() != "codex" {
+			writeError(w, http.StatusBadRequest, "auto_compact_token_limit is only supported for Codex")
+			return
+		}
+		autoCompact = *body.AutoCompactTokenLimit
+		if autoCompact != 0 && (autoCompact < minCodexAutoCompactTokenLimit || autoCompact > maxCodexAutoCompactTokenLimit) {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("auto_compact_token_limit must be 0 or between %d and %d", minCodexAutoCompactTokenLimit, maxCodexAutoCompactTokenLimit))
+			return
+		}
 	}
 
 	baseURL, err := validateGatewayURL(body.BaseURL)
@@ -144,6 +160,9 @@ func (s *Server) handleCLIToolConfigure(w http.ResponseWriter, r *http.Request) 
 	var codexModel *clitools.CodexModelMetadata
 	if tool.ID() == "codex" && model != "" {
 		codexModel = s.resolveCodexModelMetadata(r.Context(), model)
+		if codexModel != nil {
+			codexModel.AutoCompactTokenLimit = autoCompact
+		}
 	}
 
 	st, err := s.cliTools.Configure(r.Context(), tool, s.cliToolHome, clitools.Settings{
@@ -162,6 +181,16 @@ func (s *Server) handleCLIToolConfigure(w http.ResponseWriter, r *http.Request) 
 		"tool": s.cliToolView(r, st, snippetsByID(s.publicBaseURL(r), "")[st.ID]),
 	})
 }
+
+// Codex auto-compact threshold bounds. The default mirrors Claude Code's
+// early compaction: long sessions stay small, cheap and cache-friendly instead
+// of growing toward a 1M-token window. Codex clamps the value to 90% of the
+// model's context_window, so a larger number never compacts later than that.
+const (
+	defaultCodexAutoCompactTokenLimit = 40_000
+	minCodexAutoCompactTokenLimit     = 10_000
+	maxCodexAutoCompactTokenLimit     = 2_000_000
+)
 
 var kiroCreditLabelPattern = regexp.MustCompile(` \([\d.eE+-]+x credit\)`)
 

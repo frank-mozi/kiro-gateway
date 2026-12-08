@@ -47,6 +47,11 @@ type CodexModelMetadata struct {
 	// ContextWindow is the model's input-token window. Codex needs it in the
 	// catalog to auto-compact before the upstream rejects an oversized prompt.
 	ContextWindow int
+	// AutoCompactTokenLimit is written as the entry's auto_compact_token_limit
+	// so Codex compacts long before the window fills (Codex clamps it to 90%
+	// of context_window). 0 removes a previously written limit, restoring
+	// Codex's default of 90% of the window.
+	AutoCompactTokenLimit int
 }
 
 // Tool describes a CLI tool that can be auto-configured to use KeiRouter.

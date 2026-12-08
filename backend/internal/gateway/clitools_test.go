@@ -220,3 +220,50 @@ func TestEndpointKey(t *testing.T) {
 	b, _ := endpointKey("http://localhost:20181")
 	require.NotEqual(t, a, b)
 }
+
+func TestCLIToolConfigure_CodexAutoCompactLimit(t *testing.T) {
+	h, router, home := cliToolsRouter(t)
+	catalogPath := filepath.Join(home, ".codex", "kiro-gateway-models.json")
+	limitOf := func() (any, bool) {
+		t.Helper()
+		raw, err := os.ReadFile(catalogPath)
+		require.NoError(t, err)
+		var doc struct {
+			Models []map[string]any `json:"models"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &doc))
+		require.Len(t, doc.Models, 1)
+		v, ok := doc.Models[0]["auto_compact_token_limit"]
+		return v, ok
+	}
+	configure := func(extra string) (int, map[string]any) {
+		return doCLI(t, router, http.MethodPost, "/cli-tools/codex/configure",
+			`{"base_url":"http://127.0.0.1:20180","api_key":"`+h.apiKey+`","model":"kiro/claude-sonnet-5"`+extra+`}`)
+	}
+
+	// Omitted: the gateway default applies.
+	code, resp := configure("")
+	require.Equal(t, http.StatusOK, code, resp)
+	v, ok := limitOf()
+	require.True(t, ok)
+	require.Equal(t, float64(defaultCodexAutoCompactTokenLimit), v)
+
+	// Explicit value overwrites.
+	code, resp = configure(`,"auto_compact_token_limit":120000`)
+	require.Equal(t, http.StatusOK, code, resp)
+	v, _ = limitOf()
+	require.Equal(t, float64(120000), v)
+
+	// 0 removes it, restoring Codex's 90%-of-window default.
+	code, resp = configure(`,"auto_compact_token_limit":0`)
+	require.Equal(t, http.StatusOK, code, resp)
+	_, ok = limitOf()
+	require.False(t, ok)
+
+	// Out-of-range values and non-Codex tools are rejected.
+	code, _ = configure(`,"auto_compact_token_limit":500`)
+	require.Equal(t, http.StatusBadRequest, code)
+	code, _ = doCLI(t, router, http.MethodPost, "/cli-tools/claude/configure",
+		`{"base_url":"http://127.0.0.1:20180","api_key":"`+h.apiKey+`","auto_compact_token_limit":40000}`)
+	require.Equal(t, http.StatusBadRequest, code)
+}

@@ -1811,7 +1811,8 @@ export const api = {
     request<CLIToolsResponse>("GET", model ? `/cli-tools?model=${encodeURIComponent(model)}` : "/cli-tools"),
   cliTool: (toolId: string) => request<CLITool>("GET", `/cli-tools/${encodeURIComponent(toolId)}`),
   /** Omit api_key to keep the key already stored in the tool's config. */
-  cliToolConfigure: (toolId: string, body: { base_url: string; api_key?: string; model?: string; replace_codex_providers?: boolean }) =>
+  /** auto_compact_token_limit (Codex only): omit for the gateway default (40K), 0 for Codex's 90%-of-window default. */
+  cliToolConfigure: (toolId: string, body: { base_url: string; api_key?: string; model?: string; replace_codex_providers?: boolean; auto_compact_token_limit?: number }) =>
     request<{ ok: boolean; tool: CLITool }>("POST", `/cli-tools/${encodeURIComponent(toolId)}/configure`, body),
   cliToolRemove: (toolId: string) =>
     request<{ ok: boolean; tool: CLITool }>("POST", `/cli-tools/${encodeURIComponent(toolId)}/remove`),
