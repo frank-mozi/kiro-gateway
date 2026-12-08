@@ -1026,6 +1026,7 @@ func (p *Pipeline) pumpStream(ctx context.Context, req *core.ChatRequest, in <-c
 	ttft *time.Duration, save *saveState, scope budget.Scope, release limits.ReleaseFunc,
 	fellBack bool, cancelUpstream context.CancelFunc) {
 	defer close(out)
+	defer core.RecoverStream(out)
 	defer cancelUpstream()
 
 	// Resolve effective stall timeout (dynamic from dashboard or static config).
@@ -1309,7 +1310,18 @@ func (p *Pipeline) pumpStream(ctx context.Context, req *core.ChatRequest, in <-c
 				settleClientCancellation()
 				return
 			case <-stallC:
-				settleStall()
+				// The upstream is fine: the client stopped reading (a suspended
+				// laptop, a stuck proxy). Do not count it against the provider,
+				// or a single-account setup loses its only account to a cooldown.
+				// Ported from upstream keirouter 1e22e41.
+				settleClientCancellation()
+				select {
+				case out <- core.StreamChunk{Type: core.ChunkError, Err: &core.ProviderError{
+					Kind: core.ErrTimeout, Scope: core.FailureScopeRequest,
+					Message: "client stopped reading the stream for " + stallTimeout.String(),
+				}}:
+				case <-ctx.Done():
+				}
 				return
 			}
 		case <-ctx.Done():

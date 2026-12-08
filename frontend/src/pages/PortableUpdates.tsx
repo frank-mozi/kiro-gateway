@@ -17,6 +17,8 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
   const qc = useQueryClient();
   const confirm = useConfirm();
   const checked = useRef(false);
+  // Set only after this page submits an install, so a stale "completed" phase never triggers a reload.
+  const installRequested = useRef(false);
   const status = useQuery({
     queryKey: ["portable-status"], queryFn: api.portableStatus, retry: false, refetchInterval: 2000,
   });
@@ -38,6 +40,11 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
       checkOnline();
     }
   }, [state, perform, qc]);
+  useEffect(() => {
+    if (!installRequested.current || !state) return;
+    if (state.phase === "completed") window.location.reload();
+    else if (["rolled_back", "failed"].includes(state.phase)) installRequested.current = false;
+  }, [state]);
 
   if (!state) return <div className="manager-form"><p role={status.isError ? "alert" : "status"}>{status.isError ? status.error.message : "正在读取绿色版状态…"}</p></div>;
   if (!state.managed) return <div className="manager-form">
@@ -69,9 +76,13 @@ export function PortableUpdates({ busy, perform }: { busy: boolean; perform: Per
             description: "将验证签名、等待模型请求结束、停止网关并备份数据。管理页面会短暂断开；新版启动验证失败时恢复旧版和升级前数据。请保持绿色版启动窗口运行，不要同时修改数据文件。",
             confirmLabel: "确认升级", cancelLabel: "取消",
           })) return;
-          await perform("提交升级", async () => accept(await api.portableInstall(state.latest)));
+          await perform("提交升级", async () => {
+            const result = await api.portableInstall(state.latest);
+            installRequested.current = true;
+            accept(result);
+          });
         })()}>安装更新</button>
-      {state.phase === "completed" && <button className="manager-primary" onClick={() => window.location.reload()}>刷新加载新版界面</button>}
+      {installRequested.current && state.phase === "completed" && <p role="status">升级完成，正在刷新页面…</p>}
     </div>
     <p>启动器版本：{state.launcher}。升级保留原始启动器；今后若需要升级启动器本身，需退出后手动替换完整绿色包。</p>
   </div>;

@@ -6,7 +6,7 @@ Kiro Gateway 把 Kiro 企业账号接入本机网关，供 Claude Code CLI 和 C
 
 1. 从 [GitHub Releases](https://github.com/frank-mozi/kiro-gateway/releases) 选择适合平台的 **`kiro-gateway_portable-…`** 完整包：Windows x64 用 ZIP，Linux x64 和 Intel macOS 用 TAR.GZ。不要把供自动更新使用的平台 ZIP 当作首次安装包。
 2. 将整个包解压到固定的、仅当前用户可写的目录。Windows 双击 `kiro-gateway.exe`；Linux/macOS 在解压目录运行 `./kiro-gateway`。如果浏览器没有打开，手动访问 <http://127.0.0.1:20180/>。
-3. 在控制台运行“初始化 / 检查”，再点“认证”。在 Kiro 页面选 **Your Organization**，填写工作邮箱并完成组织身份认证。
+3. 在控制台点“认证”。在 Kiro 页面选 **Your Organization**，填写工作邮箱并完成组织身份认证。
 4. 启用模型 API，在“Claude 设置”或“Codex 设置”中选择模型并保存。Claude Code 可用 `/effort` 指定推理强度；未显式指定时沿用 Kiro 默认值。实际可调用的模型取决于账号权限。
 
 **登录状态保存在安装目录的 `data` 中。** 从同一目录重启通常不需要重新登录；另解压到新目录不会自动继承账号。不要公开或分发已运行过的目录，其中可能有数据库、密钥、日志和备份。

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, Select } from "radix-ui";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../components/ui/tooltip";
-import { Activity, CheckCheck, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
+import { Activity, CircleHelp, Cpu, Download, KeyRound, Layers3, Pause, Play, RefreshCw, Settings2, ShieldCheck, Terminal, Trash2, X } from "lucide-react";
 import { api, type EndpointSettings } from "../lib/api";
 import { ClaudeIcon, OpenAIIcon } from "../components/BrandIcons";
 import { useConfirm } from "../components/ui/confirm-dialog";
@@ -43,7 +43,16 @@ export function ManagerPage() {
     refetchInterval: live ? 2000 : false, retry: false,
   });
   const kiroAccounts = accounts.data?.accounts.filter((a) => a.provider === "kiro") ?? [];
-  const reconnectAccounts = kiroAccounts.filter((a) => a.needs_reconnect);
+  // The gateway keeps a single Kiro identity; a new login replaces the previous one.
+  const kiroAccount = kiroAccounts[0];
+  const kiroUsable = kiroAccounts.length === 1 && !kiroAccount.disabled && !kiroAccount.needs_reconnect;
+  const kiroSummary = accounts.isError ? "账号读取失败，暂时无法确认登录状态"
+    : accounts.isPending ? "检查账号中…"
+    : !kiroAccount ? "未登录 Kiro · 请先完成认证"
+    : kiroAccounts.length > 1 ? `检测到 ${kiroAccounts.length} 个 Kiro 账号 · 请重新认证，仅保留一个`
+    : kiroAccount.needs_reconnect ? `${kiroAccount.label} · 登录已失效，请重新认证`
+    : kiroAccount.disabled ? `${kiroAccount.label} · 账号已停用`
+    : `已登录 ${kiroAccount.label}`;
   const lines = useMemo(() => {
     const remote: Line[] = (logs.data?.logs ?? []).map((line) => ({
       id: `${logs.data?.epoch}:${line.seq}`, ts: line.ts ?? 0,
@@ -86,15 +95,6 @@ export function ManagerPage() {
   };
   const open = (next: PanelName) => { setError(""); setPanel(next); };
   const close = () => { if (!busy) { setPanel(null); setError(""); } };
-  const initialized = async () => {
-    const [state, accountList, tools, keys] = await Promise.all([
-      api.gatewayControl(), api.listAccounts(), api.cliTools(), api.listKeys(),
-    ]);
-    qc.setQueryData(["gateway-control"], state);
-    qc.setQueryData(["manager-accounts"], accountList);
-    const kiro = accountList.accounts.filter((a) => a.provider === "kiro");
-    append(`初始化检查完成\n程序：${state.version} · 监听 ${state.listen_addr}\nKiro 账号：${kiro.length} 个 · 有效网关密钥：${keys.keys.filter((k) => !k.disabled).length} 个\n${tools.tools.filter((t) => t.id === "claude" || t.id === "codex").map((t) => `${t.name}：${t.error ? `检测失败 (${t.error})` : t.installed ? "已检测到" : "未检测到"}；${t.configured ? "已有配置" : "未配置"}`).join("\n")}\n程序已部署，本操作不安装软件、不修改账号或客户端配置。`);
-  };
   const setEnabled = (enabled: boolean) => perform(enabled ? "启动" : "停止", async () => {
     const next = await api.setGatewayControl(enabled);
     qc.setQueryData(["gateway-control"], next);
@@ -140,23 +140,22 @@ export function ManagerPage() {
             <strong>{stateUnknown ? "正在连接或无法连接管理服务" : enabled ? "模型 API 已启用" : "模型 API 已暂停"}</strong>
             <span>{control.data ? `管理端口 ${control.data.listen_addr} · ${control.data.version}` : "等待状态响应"}</span>
           </div>
-          <div className="manager-account"><ShieldCheck aria-hidden="true" size={20} /><div><p className="manager-eyebrow">KIRO CONNECTION</p>{accounts.isError ? "账号读取失败" : accounts.isPending ? "检查账号中…" : `Kiro 账号 ${kiroAccounts.length} 个 · 待重连 ${reconnectAccounts.length} 个`}</div></div>
+          <div className="manager-account"><ShieldCheck aria-hidden="true" size={20} /><div><p className="manager-eyebrow">KIRO CONNECTION</p>{kiroSummary}</div></div>
         </section>
         <div className="manager-section-heading"><h2>工作区</h2><span>连接 Kiro，让本地客户端就绪</span></div>
         <nav className="manager-actions" aria-label="网关操作">
-          <button disabled={!!busy} onClick={() => void perform("初始化检查", initialized)}><CheckCheck aria-hidden="true" /><span>1. 初始化 / 检查</span><small>检查环境与客户端</small></button>
-          <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>2. 认证</span><small>Kiro 企业登录</small></button>
-          <button className="green" disabled={!!busy || stateUnknown || enabled} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>3. 启动</span><small>启用模型 API</small></button>
+          <button disabled={!!busy} onClick={() => open("auth")}><ShieldCheck aria-hidden="true" /><span>1. 认证</span><small>Kiro 企业登录</small></button>
+          <button className="green" disabled={!!busy || stateUnknown || enabled || !kiroUsable} onClick={() => void setEnabled(true)}><Play aria-hidden="true" /><span>2. 启动</span><small>启用模型 API</small></button>
           <button className="red" disabled={!!busy || stateUnknown || !enabled} onClick={() => void setEnabled(false)}><Pause aria-hidden="true" /><span>停止</span><small>暂停新的模型请求</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><ClaudeIcon aria-hidden="true" className="manager-brand-icon" /><span>4.1 Claude 设置</span><small>自动配置本地连接</small></button>
-          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><OpenAIIcon aria-hidden="true" className="manager-brand-icon" /><span>4.2 Codex 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("claude")}><ClaudeIcon aria-hidden="true" className="manager-brand-icon" /><span>3.1 Claude 设置</span><small>自动配置本地连接</small></button>
+          <button disabled={!!busy || stateUnknown} onClick={() => open("codex")}><OpenAIIcon aria-hidden="true" className="manager-brand-icon" /><span>3.2 Codex 设置</span><small>自动配置本地连接</small></button>
         </nav>
         <nav className="manager-tools" aria-label="网关工具">
           <button disabled={!!busy} onClick={() => open("proxy")}><Settings2 aria-hidden="true" />代理高级配置</button>
           <button disabled={!!busy} onClick={() => void loadModels()}><Cpu aria-hidden="true" />查看模型</button>
           <button disabled={!!busy} onClick={() => open("usage")}><Activity aria-hidden="true" />Usage · 用量</button>
         </nav>
-        <div className="manager-hint" role="status"><CircleHelp aria-hidden="true" size={14} />{busy ? `${busy}中…` : "“停止”仅暂停新模型请求；管理控制台与正在进行的请求保持可用。"}</div>
+        <div className="manager-hint" role="status"><CircleHelp aria-hidden="true" size={14} />{busy ? `${busy}中…` : !enabled && !kiroUsable && !accounts.isPending ? "需要一个有效的 Kiro 登录才能启动模型 API，请先完成“1. 认证”。" : "“停止”仅暂停新模型请求；管理控制台与正在进行的请求保持可用。"}</div>
         {errors.length > 0 && <div className="manager-error" role="alert">{errors.join(" · ")}</div>}
         <section className="manager-output" aria-label="日志输出">
           <div className="manager-log-heading">
@@ -168,7 +167,7 @@ export function ManagerPage() {
             </div>
           </div>
           <div className="manager-log" ref={logView} tabIndex={0} aria-label="运行日志">
-            {!lines.length && <div className="manager-empty"><Terminal aria-hidden="true" size={28} /><strong>准备就绪，等待活动</strong><p>点击“初始化 / 检查”检查网关，或查看模型目录。</p></div>}
+            {!lines.length && <div className="manager-empty"><Terminal aria-hidden="true" size={28} /><strong>准备就绪，等待活动</strong><p>按“认证 → 启动 → 客户端设置”完成接入，或查看模型目录。</p></div>}
             {lines.map((line) => <div key={line.id} className={`manager-line ${line.level.toLowerCase()}`}><time>[{line.time}]</time><pre>{line.msg}</pre></div>)}
           </div>
         </section>

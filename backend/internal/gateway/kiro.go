@@ -99,6 +99,29 @@ func (s *Server) kiroEnterpriseProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// keepOnlyKiroAccount enforces the single-identity policy: the gateway serves
+// exactly one Kiro login, so a newly saved account replaces every other Kiro
+// account. It runs only after the new account is validated and stored, so a
+// failed login never removes the working one. Failures are logged, not
+// returned: the new login is already usable and the console flags leftovers.
+func (s *Server) keepOnlyKiroAccount(ctx context.Context, keepID string) {
+	all, err := s.accounts.ListByTenant(ctx, adminTenant)
+	if err != nil {
+		s.log.Warn("could not list Kiro accounts to replace", "err", err)
+		return
+	}
+	for _, acc := range all {
+		if acc.Provider != "kiro" || acc.ID == keepID {
+			continue
+		}
+		if err := s.accounts.Delete(ctx, acc.ID); err != nil {
+			s.log.Warn("could not remove replaced Kiro account", "account_id", acc.ID, "err", err)
+			continue
+		}
+		s.log.Info("Replaced previous Kiro account", "account_id", acc.ID, "new_account_id", keepID)
+	}
+}
+
 // kiroDeviceStart registers an SSO OIDC client and begins device authorization
 // for either Builder ID (no start URL) or IAM Identity Center (custom start URL
 // + region). It returns the user code + verification URL and a device_code the
@@ -333,6 +356,7 @@ func (s *Server) kiroImportCLIProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "account creation failed"))
 		return
 	}
+	s.keepOnlyKiroAccount(r.Context(), acc.ID)
 	s.clearStaleProviderCooldowns(r.Context(), adminTenant, "kiro")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"success":  true,
@@ -392,6 +416,7 @@ func (s *Server) kiroAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.keepOnlyKiroAccount(r.Context(), acc.ID)
 	s.clearStaleProviderCooldowns(r.Context(), adminTenant, "kiro")
 
 	writeJSON(w, http.StatusCreated, map[string]any{"id": acc.ID, "provider": "kiro"})

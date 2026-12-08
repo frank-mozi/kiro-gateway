@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/connectors"
 	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/oauth"
+	"github.com/mydisha/keirouter/backend/internal/store"
 )
 
 type enterpriseTestValidator struct {
@@ -104,4 +106,47 @@ func TestKiroEnterpriseCredentialsUseExistingVault(t *testing.T) {
 	s.conns = nil
 	_, err = s.persistOAuthAccount(httptest.NewRequest("POST", "/", nil), "kiro", "", tokens)
 	require.ErrorContains(t, err, "validation is unavailable")
+}
+
+func TestKiroLoginReplacesPreviousKiroAccount(t *testing.T) {
+	s, db := newBulkTestServer(t)
+	validator := &enterpriseTestValidator{}
+	s.conns = connectors.NewRegistry(validator)
+	ctx := context.Background()
+	other := store.Account{ID: "openai-1", TenantID: adminTenant, Provider: "openai", Label: "other",
+		AuthKind: store.AuthAPIKey, Priority: 100, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	require.NoError(t, db.Accounts().Create(ctx, other))
+	login := func() (string, error) {
+		return s.persistOAuthAccount(httptest.NewRequest("POST", "/", nil), "kiro", "", &oauth.Tokens{
+			AccessToken: "access", RefreshToken: "refresh", ExpiresIn: 3600,
+			// Hosted logins are always probed, so the failed-login case is real.
+			Extra: map[string]string{"kiro_login_flow": "hosted"},
+		})
+	}
+	kiroIDs := func() []string {
+		all, err := db.Accounts().ListByTenant(ctx, adminTenant)
+		require.NoError(t, err)
+		var ids []string
+		for _, a := range all {
+			if a.Provider == "kiro" {
+				ids = append(ids, a.ID)
+			}
+		}
+		return ids
+	}
+
+	first, err := login()
+	require.NoError(t, err)
+	second, err := login()
+	require.NoError(t, err)
+	require.Equal(t, []string{second}, kiroIDs(), "a new Kiro login must replace the previous one")
+	require.NotEqual(t, first, second)
+
+	validator.err = errors.New("model access denied")
+	_, err = login()
+	require.Error(t, err)
+	require.Equal(t, []string{second}, kiroIDs(), "a failed login must keep the working account")
+
+	_, err = db.Accounts().Get(ctx, other.ID)
+	require.NoError(t, err, "other providers are untouched")
 }

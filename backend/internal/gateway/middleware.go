@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/identity"
 	"github.com/mydisha/keirouter/backend/internal/pipeline"
 	"github.com/mydisha/keirouter/backend/internal/store"
@@ -111,6 +114,45 @@ func extractToken(r *http.Request) string {
 	return ""
 }
 
+// recoverPanics keeps a handler panic from taking the process down. Once the
+// response has started, the connection is aborted rather than ended cleanly,
+// so the client sees a cut instead of a stream that looks complete. Ported
+// from upstream keirouter cdaa947.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ww := chimiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(rec)
+			}
+			slog.Error("handler panicked", "panic", rec, "path", r.URL.Path, "stack", string(debug.Stack()))
+			if ww.Status() != 0 {
+				panic(http.ErrAbortHandler)
+			}
+			writeDialectError(ww, panicDialect(r.URL.Path), http.StatusInternalServerError, "internal error")
+		}()
+		next.ServeHTTP(ww, r)
+	})
+}
+
+// panicDialect picks the client error envelope for a request path.
+func panicDialect(path string) core.Dialect {
+	switch {
+	case strings.HasPrefix(path, "/v1/messages"):
+		return core.DialectAnthropic
+	case strings.HasPrefix(path, "/v1beta/"):
+		return core.DialectGemini
+	case strings.HasPrefix(path, "/api/") && (strings.HasSuffix(path, "/chat") || strings.HasSuffix(path, "/generate")):
+		return core.DialectOllama
+	default:
+		return core.DialectOpenAI
+	}
+}
+
 // loopbackOnly rejects non-loopback clients when bind-loopback-only is set. This
 // guards the dashboard/admin surface in local single-user mode.
 func (s *Server) loopbackOnly(next http.Handler) http.Handler {
@@ -119,15 +161,63 @@ func (s *Server) loopbackOnly(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		ip := net.ParseIP(host)
-		if ip == nil || !ip.IsLoopback() {
+		if !isLocalRequest(r) {
 			writeError(w, http.StatusForbidden, "dashboard is restricted to loopback access")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// forwardedHeaders are set by proxies and tunnels that relay remote clients
+// to a loopback listener. The built-in tunnels (cloudflared, Tailscale Funnel)
+// and any same-host reverse proxy forward internet traffic from 127.0.0.1, so
+// a loopback RemoteAddr alone is not proof of a local client. Ported from
+// upstream keirouter 348b522.
+var forwardedHeaders = []string{
+	"Forwarded",
+	"X-Forwarded-For",
+	"X-Real-Ip",
+	"Cf-Connecting-Ip",
+	"Cf-Ray",
+	"Tailscale-Funnel-Request",
+	"Tailscale-User-Login",
+}
+
+// isLocalRequest reports whether r comes straight from a client on this
+// machine: a loopback peer, no proxy forwarding headers, and a Host header
+// that names the loopback interface (blocks DNS rebinding).
+func isLocalRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	for _, h := range forwardedHeaders {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	return isLoopbackHost(r.Host)
+}
+
+// isLoopbackHost reports whether a Host header value (with or without port)
+// names the local machine: localhost, *.localhost, or a loopback IP literal.
+// An empty Host only comes from HTTP/1.0 clients, so it is treated as local.
+func isLoopbackHost(hostport string) bool {
+	if hostport == "" {
+		return true
+	}
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

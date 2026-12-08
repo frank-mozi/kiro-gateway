@@ -38,11 +38,23 @@ func newStaticHandler(dir string) *staticHandler {
 }
 
 func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// path.Clean only understands "/", but on Windows filepath.Join also
+	// splits on "\", so "/..%5c..%5cmaster.key" would climb out of the build
+	// directory. No console route or asset name contains a backslash or NUL.
+	// Ported from upstream keirouter 348b522.
+	if strings.ContainsAny(r.URL.Path, "\\\x00") {
+		http.NotFound(w, r)
+		return
+	}
 	upath := path.Clean("/" + r.URL.Path)
 	if upath == "/" {
 		upath = "/index.html"
 	}
 	full := filepath.Join(h.dir, filepath.FromSlash(upath))
+	if !pathInside(h.dir, full) {
+		http.NotFound(w, r)
+		return
+	}
 	fi, err := os.Stat(full)
 	if err != nil || fi.IsDir() {
 		// A missing hashed asset means a stale page is asking for a chunk from
@@ -148,4 +160,13 @@ func acceptsGzip(header string) bool {
 		return true
 	}
 	return false
+}
+
+// pathInside reports whether target resolves to dir itself or a path below it.
+func pathInside(dir, target string) bool {
+	rel, err := filepath.Rel(dir, target)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
