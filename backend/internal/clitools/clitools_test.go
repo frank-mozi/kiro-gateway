@@ -499,3 +499,63 @@ func TestRootURL(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexModelCatalogAutoCompactLimit(t *testing.T) {
+	ctx := context.Background()
+	home := isolate(t)
+	tool := &CodexTool{}
+	r := NewRegistry()
+	catPath := tool.catalogPath(home)
+	writeTestFile(t, catPath, `{"models":[{"slug":"kiro/claude-opus-5.5","display_name":"Keep","priority":0}]}`)
+
+	entry := func(slug string) map[string]any {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(readTestFile(t, catPath)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range doc["models"].([]any) {
+			if e := m.(map[string]any); e["slug"] == slug {
+				return e
+			}
+		}
+		t.Fatalf("%s missing from catalog", slug)
+		return nil
+	}
+	configure := func(slug string, limit int) {
+		t.Helper()
+		s := Settings{BaseURL: testSettings.BaseURL, APIKey: testSettings.APIKey, Model: slug,
+			CodexModel: &CodexModelMetadata{ContextWindow: 1000000, AutoCompactTokenLimit: limit}}
+		if _, err := r.Configure(ctx, tool, home, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// New entries and existing entries both receive the limit.
+	configure("kiro/claude-sonnet-5", 40000)
+	configure("kiro/claude-opus-5.5", 40000)
+	if got := entry("kiro/claude-sonnet-5")["auto_compact_token_limit"]; got != float64(40000) {
+		t.Fatalf("new entry auto_compact_token_limit = %v", got)
+	}
+	opus := entry("kiro/claude-opus-5.5")
+	if opus["auto_compact_token_limit"] != float64(40000) || opus["display_name"] != "Keep" {
+		t.Fatalf("existing entry not backfilled: %#v", opus)
+	}
+
+	// Same limit again is a no-op; a new limit overwrites.
+	before := readTestFile(t, catPath)
+	configure("kiro/claude-opus-5.5", 40000)
+	if readTestFile(t, catPath) != before {
+		t.Fatal("re-saving the same limit rewrote the catalog")
+	}
+	configure("kiro/claude-opus-5.5", 80000)
+	if got := entry("kiro/claude-opus-5.5")["auto_compact_token_limit"]; got != float64(80000) {
+		t.Fatalf("limit not updated: %v", got)
+	}
+
+	// 0 removes the limit so Codex falls back to 90% of context_window.
+	configure("kiro/claude-opus-5.5", 0)
+	if _, has := entry("kiro/claude-opus-5.5")["auto_compact_token_limit"]; has {
+		t.Fatal("limit 0 should remove auto_compact_token_limit")
+	}
+}

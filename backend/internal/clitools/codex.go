@@ -224,6 +224,9 @@ func ensureCodexModelCatalog(doc map[string]any, slug string, meta *CodexModelMe
 				changed = true
 			}
 		}
+		if meta != nil && syncCodexAutoCompact(entry, meta.AutoCompactTokenLimit) {
+			changed = true
+		}
 		doc["models"] = deduped
 		return changed, nil
 	}
@@ -303,7 +306,32 @@ func newCodexCatalogModel(slug string, meta *CodexModelMetadata) map[string]any 
 		// eventually rejects the prompt as too long.
 		entry["context_window"] = meta.ContextWindow
 	}
+	if meta != nil {
+		syncCodexAutoCompact(entry, meta.AutoCompactTokenLimit)
+	}
 	return entry
+}
+
+// syncCodexAutoCompact sets the entry's auto_compact_token_limit to limit, or
+// removes it when limit <= 0 so Codex falls back to 90% of context_window.
+// It reports whether the entry changed.
+func syncCodexAutoCompact(entry map[string]any, limit int) bool {
+	cur, has := entry["auto_compact_token_limit"]
+	if limit <= 0 {
+		if !has {
+			return false
+		}
+		delete(entry, "auto_compact_token_limit")
+		return true
+	}
+	if n, ok := cur.(float64); ok && n == float64(limit) {
+		return false
+	}
+	if n, ok := cur.(int); ok && n == limit {
+		return false
+	}
+	entry["auto_compact_token_limit"] = limit
+	return true
 }
 
 func defaultCodexDisplayName(slug string) string {
