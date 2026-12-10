@@ -157,6 +157,7 @@ func (s *Server) mountAdmin(r chi.Router) {
 
 	// Guardrails (content safety policies + audit log).
 	s.mountGuardrails(r)
+	s.mountMCPAdmin(r)
 
 	// Administrative audit trail.
 	s.mountAudit(r)
@@ -488,6 +489,9 @@ func (s *Server) adminListKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(keys))
 	for _, k := range keys {
+		if k.Kind != "" {
+			continue // managed keys (the playground's) are not the operator's to edit
+		}
 		entry := map[string]any{
 			"id": k.ID, "name": k.Name, "display": k.Display,
 			"disabled": k.Disabled, "plan_id": k.PlanID, "created_at": k.CreatedAt,
@@ -524,8 +528,17 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 		BudgetHardCutoff  *bool    `json:"budget_hard_cutoff"`
 		// Optional per-key model access restriction (overrides plan models).
 		AllowedModels []string `json:"allowed_models"`
+		// MCPMode is the key's MCP access at creation: "all" (default) or
+		// "none". Per-server access is set afterwards on the key.
+		MCPMode string `json:"mcp_mode"`
 	}
 	if !decodeJSON(w, r, &body) {
+		return
+	}
+	switch body.MCPMode {
+	case "", store.MCPModeAll, store.MCPModeNone:
+	default:
+		writeError(w, http.StatusBadRequest, "mcp_mode must be all or none")
 		return
 	}
 	if body.Name == "" {
@@ -577,8 +590,9 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 	hasPlanModels := plan != nil && plan.AllowedModels != ""
 	hasModels := hasPerKeyModels || hasPlanModels
 
-	if !hasBudget && !hasModels && plan == nil {
-		// Simple path: no budget, no models, no plan — insert key directly.
+	if !hasBudget && !hasModels && plan == nil && body.MCPMode != store.MCPModeNone {
+		// Simple path: no budget, no models, no plan, default MCP access —
+		// insert key directly.
 		if err := s.identity.CreateFromIssued(r.Context(), issued); err != nil {
 			writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error"))
 			return
@@ -683,6 +697,13 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if body.MCPMode == store.MCPModeNone {
+		if err := s.identity.Keys().SetMCPModeOnTx(r.Context(), tx, issued.Record.ID, store.MCPModeNone); err != nil {
+			writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error"))
+			return
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "transaction commit failed")
 		return
@@ -721,11 +742,33 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminDeleteKey(w http.ResponseWriter, r *http.Request) {
+	if !s.operatorKey(w, r, chi.URLParam(r, "id")) {
+		return
+	}
 	if err := s.identity.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
 		writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// operatorKey reports whether id names a key the operator may change. Managed
+// keys (the playground's) answer 404, as they do in the key list; a lookup
+// failure other than "not found" answers 500. A missing key passes, so update
+// and delete keep their existing not-found behaviour.
+func (s *Server) operatorKey(w http.ResponseWriter, r *http.Request, id string) bool {
+	k, err := s.identity.Get(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return true
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error"))
+		return false
+	case k.Kind != "":
+		writeError(w, http.StatusNotFound, "key not found")
+		return false
+	}
+	return true
 }
 
 // adminUpdateKey toggles a key's disabled state and/or updates its model access.
@@ -740,6 +783,9 @@ func (s *Server) adminUpdateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Disabled == nil && body.AllowedModels == nil {
 		writeError(w, http.StatusBadRequest, "disabled or allowed_models field is required")
+		return
+	}
+	if !s.operatorKey(w, r, id) {
 		return
 	}
 	if body.Disabled != nil {
@@ -2956,6 +3002,9 @@ func (s *Server) adminExportDatabase(w http.ResponseWriter, r *http.Request) {
 	keys, _ := s.identity.List(ctx, adminTenant)
 	keysOut := make([]map[string]any, 0, len(keys))
 	for _, k := range keys {
+		if k.Kind != "" {
+			continue
+		}
 		keysOut = append(keysOut, map[string]any{
 			"name": k.Name, "disabled": k.Disabled,
 		})

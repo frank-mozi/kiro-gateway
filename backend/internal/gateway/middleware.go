@@ -13,6 +13,7 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/identity"
+	"github.com/mydisha/keirouter/backend/internal/mcp"
 	"github.com/mydisha/keirouter/backend/internal/pipeline"
 	"github.com/mydisha/keirouter/backend/internal/store"
 )
@@ -36,6 +37,12 @@ func authedKey(ctx context.Context) (store.APIKey, bool) {
 // with exactly one summary line on the dashboard console, even when a handler
 // returns early without logging (the status and error body are captured).
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return s.tracedAuth(next, s.authenticate)
+}
+
+// tracedAuth opens the console trace around an authentication step that puts
+// the request's API key in context (or rejects it) before calling next.
+func (s *Server) tracedAuth(next http.Handler, auth func(http.ResponseWriter, *http.Request, *reqTrace, http.Handler)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tr := newReqTrace(s.consoleLog, r)
 		tr.base.Client = detectClient(r)
@@ -54,7 +61,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			}
 			tr.settle(ww.Status(), tap.buf)
 		}()
-		s.authenticate(ww, r, tr, next)
+		auth(ww, r, tr, next)
 		returned = true
 	})
 }
@@ -65,7 +72,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, tr *reqTra
 		tr.reject(http.StatusUnauthorized, "Rejected · missing API key",
 			fmt.Sprintf("IP: %s", extractIP(r)),
 			"The request had no Authorization: Bearer or x-api-key header. Configure the client with a Kiro Gateway API key.")
-		writeError(w, http.StatusUnauthorized, "missing API key")
+		writeRequestError(w, r, http.StatusUnauthorized, "missing API key")
 		return
 	}
 
@@ -85,13 +92,13 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, tr *reqTra
 			tr.reject(http.StatusUnauthorized, "Rejected · invalid API key",
 				fmt.Sprintf("Key: %s\nIP: %s", maskToken(token), extractIP(r)),
 				"The key is unknown, revoked or expired. Compare the masked key with the Keys page.")
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeRequestError(w, r, http.StatusUnauthorized, "invalid API key")
 			return
 		}
 		s.log.Error("auth lookup failed", "err", err)
 		tr.reject(http.StatusInternalServerError, "Authentication lookup failed", err.Error(),
 			"Kiro Gateway could not check the key against its database. Check database health.")
-		writeError(w, http.StatusInternalServerError, "authentication error")
+		writeRequestError(w, r, http.StatusInternalServerError, "authentication error")
 		return
 	}
 	tr.base.Key = key.Name
@@ -100,24 +107,31 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, tr *reqTra
 	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
-// extractToken pulls the API key from standard header locations.
-func extractToken(r *http.Request) string {
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		if after, ok := strings.CutPrefix(auth, "Bearer "); ok {
-			return strings.TrimSpace(after)
-		}
-		return strings.TrimSpace(auth)
+// dialectForPath names the dialect of an API path, so errors raised before a
+// handler runs (auth, limits, body size) use an envelope the client can parse.
+func dialectForPath(path string) core.Dialect {
+	switch {
+	case strings.HasPrefix(path, "/v1/messages"):
+		return core.DialectAnthropic
+	case strings.HasPrefix(path, "/v1/responses"):
+		return core.DialectOpenAIResponses
+	case strings.HasPrefix(path, "/v1beta/"):
+		return core.DialectGemini
+	default:
+		return core.DialectOpenAI
 	}
-	if k := r.Header.Get("x-api-key"); k != "" {
-		return strings.TrimSpace(k)
-	}
-	return ""
 }
 
-// recoverPanics keeps a handler panic from taking the process down. Once the
-// response has started, the connection is aborted rather than ended cleanly,
-// so the client sees a cut instead of a stream that looks complete. Ported
-// from upstream keirouter cdaa947.
+func writeRequestError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	if isMCPPath(r.URL.Path) {
+		mcp.WriteHTTPError(w, status, message)
+		return
+	}
+	writeDialectError(w, dialectForPath(r.URL.Path), status, message)
+}
+
+// recoverPanics keeps a handler panic from taking the process down. A started
+// response is aborted, so the client sees a cut, not a complete-looking stream.
 func recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ww := chimiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
@@ -133,28 +147,54 @@ func recoverPanics(next http.Handler) http.Handler {
 			if ww.Status() != 0 {
 				panic(http.ErrAbortHandler)
 			}
-			writeDialectError(ww, panicDialect(r.URL.Path), http.StatusInternalServerError, "internal error")
+			writeRequestError(ww, r, http.StatusInternalServerError, "internal error")
 		}()
 		next.ServeHTTP(ww, r)
 	})
 }
 
-// panicDialect picks the client error envelope for a request path.
-func panicDialect(path string) core.Dialect {
-	switch {
-	case strings.HasPrefix(path, "/v1/messages"):
-		return core.DialectAnthropic
-	case strings.HasPrefix(path, "/v1beta/"):
-		return core.DialectGemini
-	case strings.HasPrefix(path, "/api/") && (strings.HasSuffix(path, "/chat") || strings.HasSuffix(path, "/generate")):
-		return core.DialectOllama
-	default:
-		return core.DialectOpenAI
-	}
+// echoRequestID returns the request id to the client so a failed call can be
+// matched with the gateway's logs and console trace.
+func echoRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id := chimiddleware.GetReqID(r.Context()); id != "" {
+			w.Header().Set(chimiddleware.RequestIDHeader, id)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// loopbackOnly rejects non-loopback clients when bind-loopback-only is set. This
+// extractToken pulls the API key from standard header locations.
+func extractToken(r *http.Request) string {
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
+		if len(auth) > 7 && strings.EqualFold(auth[:7], "bearer ") {
+			return strings.TrimSpace(auth[7:])
+		}
+		return auth
+	}
+	if k := r.Header.Get("x-api-key"); k != "" {
+		return strings.TrimSpace(k)
+	}
+	// Google's SDKs (Gemini CLI, @google/genai) send the key in x-goog-api-key
+	// or as ?key=; only the Gemini routes accept those.
+	if strings.HasPrefix(r.URL.Path, "/v1beta/") {
+		if k := r.Header.Get("x-goog-api-key"); k != "" {
+			return strings.TrimSpace(k)
+		}
+		return strings.TrimSpace(r.URL.Query().Get("key"))
+	}
+	return ""
+}
+
 // guards the dashboard/admin surface in local single-user mode.
+//
+// A loopback RemoteAddr alone is not proof of a local client: the built-in
+// tunnels (cloudflared, Tailscale Funnel) and any reverse proxy on the same
+// host forward internet traffic from 127.0.0.1. Those hops stamp the request
+// with forwarding headers, so their presence marks the request as remote. A
+// local client that sends such a header only gets itself rejected, which is
+// the safe direction. The Host check blocks DNS rebinding: a hostile page
+// whose name re-resolves to 127.0.0.1 still sends its own name as Host.
 func (s *Server) loopbackOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.cfg.Security.BindLoopbackOnly {

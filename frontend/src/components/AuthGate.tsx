@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { WifiOff } from "lucide-react";
 import { api, fetchPortalBranding } from "../lib/api";
-import { Button, IconTile, Input, Spinner } from "./ui";
+import { Button, Glyph, Input, Spinner } from "./ui";
 import { BrandMark } from "./BrandMark";
 
 // AuthGate gates the dashboard behind a login, and surfaces a one-time
@@ -34,8 +34,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <div className="px-6 py-7 text-center">
           <h1 className="text-[17px] font-semibold">Kiro Gateway 控制台</h1>
           <div role="alert">
-            <IconTile icon={WifiOff} size="lg" tone="bad" className="mx-auto mt-6" />
-            <h1 className="mt-3 text-[15px] font-semibold tracking-[-0.01em] text-fg">
+            <Glyph icon={WifiOff} size="lg" tone="bad" className="mx-auto mt-6" />
+            <h1 className="mt-3 text-[15px] font-medium tracking-[-0.01em] text-fg">
               暂时无法连接控制台
             </h1>
             <p className="mt-1.5 text-[13px] text-fg-muted">
@@ -54,7 +54,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!s.authenticated) {
     return <LoginScreen />;
   }
-  if (!s.local_console && s.using_default && !s.onboarding_complete) {
+  // The seeded default password is public (README, startup log), so the
+  // dashboard stays locked until it is replaced; the admin API enforces the
+  // same rule with a 403. The portable loopback console is password-free and
+  // exempt on both sides.
+  if (!s.local_console && s.using_default) {
     return <OnboardingScreen />;
   }
   return <>{children}</>;
@@ -73,7 +77,7 @@ function AuthShell({ children, wide = false }: { children: ReactNode; wide?: boo
           paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))",
         }}
       >
-        <div className={`w-full ${wide ? "max-w-md" : "max-w-sm"} rounded-2xl border border-line bg-surface shadow-[var(--shadow-pop)]`}>
+        <div className={`w-full ${wide ? "max-w-md" : "max-w-sm"} rounded-2xl border border-line bg-surface shadow-lift`}>
           {children}
         </div>
       </div>
@@ -96,7 +100,7 @@ function AuthGateLogo({ className }: { className?: string }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <BrandMark size={26} />
-      <span className="text-[16px] font-semibold tracking-[-0.01em] text-fg">{data?.name || "Kiro Gateway"}</span>
+      <span className="text-[16px] font-medium tracking-[-0.01em] text-fg">{data?.name || "Kiro Gateway"}</span>
     </span>
   );
 }
@@ -134,7 +138,7 @@ function LoginScreen() {
       <div className="px-5 pb-6 pt-7 sm:px-6">
         <div className="flex flex-col items-center text-center">
           <AuthGateLogo className="h-8 object-contain" />
-          <h1 className="mt-5 text-[15px] font-semibold tracking-[-0.01em] text-fg">Sign in to your dashboard</h1>
+          <h1 className="mt-5 text-[15px] font-medium tracking-[-0.01em] text-fg">Sign in to your dashboard</h1>
         </div>
         <form
           className="mt-6 space-y-4"
@@ -200,11 +204,6 @@ function OnboardingScreen() {
     onError: (e: Error) => setError(e.message),
   });
 
-  const skip = useMutation({
-    mutationFn: () => api.completeOnboarding(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["auth-status"] }),
-  });
-
   const valid = password.length >= 6 && password === confirm;
   const uid = useId();
   const ids = {
@@ -221,9 +220,9 @@ function OnboardingScreen() {
     <AuthShell wide>
       <div className="px-5 pb-6 pt-7 sm:px-6">
         <AuthGateLogo className="h-8 object-contain" />
-        <h1 className="mt-5 text-[15px] font-semibold tracking-[-0.01em] text-fg">Welcome to <AuthGateName /></h1>
+        <h1 className="mt-5 text-[15px] font-medium tracking-[-0.01em] text-fg">Welcome to <AuthGateName /></h1>
         <p className="mt-1 text-[13px] leading-5 text-fg-muted">
-          You're using the default password. Set a new one to secure this dashboard.
+          You're signed in with the default password. Set a new one to open the dashboard.
         </p>
         <form
           className="mt-5 space-y-4"
@@ -271,11 +270,8 @@ function OnboardingScreen() {
             )}
           </div>
           {error && <p id={ids.error} role="alert" className="text-[12px] text-bad">{error}</p>}
-          {/* Phones: full-width stacked, primary last, matching tab order. */}
-          <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
-            <Button variant="ghost" type="button" className="w-full sm:w-auto" onClick={() => skip.mutate()} disabled={skip.isPending}>
-              Keep default for now
-            </Button>
+          {/* Phones: full-width button. */}
+          <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
             <Button type="submit" className="w-full sm:w-auto" disabled={save.isPending || !valid}>
               {save.isPending ? "Saving…" : "Set password"}
             </Button>

@@ -125,11 +125,7 @@ func TestGatewayControlRequiresDashboardSession(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	resp.Body.Close()
 
-	login, err := http.Post(srv.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"keirouter"}`))
-	require.NoError(t, err)
-	defer login.Body.Close()
-	cookie := findCookie(login.Cookies(), sessionCookie)
-	require.NotNil(t, cookie)
+	cookie := loginWithChangedPassword(t, srv.URL)
 	for _, value := range []bool{false, true} {
 		payload := `{"enabled":false}`
 		if value {

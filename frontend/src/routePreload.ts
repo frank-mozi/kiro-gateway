@@ -25,12 +25,16 @@ export const routeLoaders = {
   "/proxy-pools": () => named(import("./pages/ProxyPools"), "ProxyPoolsPage"),
   "/skills": () => named(import("./pages/Skills"), "SkillsPage"),
   "/console": () => named(import("./pages/ConsoleLog"), "ConsoleLogPage"),
+  "/playground": () => named(import("./pages/Playground"), "PlaygroundPage"),
   "/system": () => named(import("./pages/System"), "SystemPage"),
   "/oauth-callback": () => named(import("./pages/OAuthCallback"), "OAuthCallbackPage"),
   "/portal": () => named(import("./pages/KeyPortal"), "KeyPortalPage"),
   "/guardrails": () => named(import("./pages/Guardrails"), "GuardrailsPage"),
   "/audit": () => named(import("./pages/Audit"), "AuditPage"),
   "/provider-health": () => named(import("./pages/ProviderHealth"), "ProviderHealthPage"),
+  "/mcp-servers": () => named(import("./pages/McpServers"), "McpServersPage"),
+  "/mcp-server-detail": () => named(import("./pages/McpServerDetail"), "McpServerDetailPage"),
+  "/mcp-calls": () => named(import("./pages/McpCalls"), "McpCallsPage"),
 } as const;
 
 export type RoutePreloadKey = keyof typeof routeLoaders;

@@ -48,6 +48,30 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 	return nil
 }
 
+// loginWithChangedPassword signs in with the default password and immediately
+// rotates it, because the admin API stays locked (403 password_change_required)
+// while the default password is in use. The returned session cookie stays valid.
+func loginWithChangedPassword(t *testing.T, baseURL string) *http.Cookie {
+	t.Helper()
+	login, err := http.Post(baseURL+"/api/auth/login", "application/json",
+		strings.NewReader(`{"password":"`+auth.DefaultPassword+`"}`))
+	require.NoError(t, err)
+	login.Body.Close()
+	cookie := findCookie(login.Cookies(), sessionCookie)
+	require.NotNil(t, cookie)
+
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/auth/password",
+		strings.NewReader(`{"new_password":"a-new-secret"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return cookie
+}
+
 // TestLoginIssuesUsableSessionOverPlainHTTP is the regression test for
 // https://github.com/mydisha/keirouter/issues/56: on a fresh install reached
 // over plain HTTP (e.g. http://<vps-ip>:20180), POST /api/auth/login returned

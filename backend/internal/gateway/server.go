@@ -33,6 +33,7 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/health"
 	"github.com/mydisha/keirouter/backend/internal/healthcheck"
 	"github.com/mydisha/keirouter/backend/internal/identity"
+	"github.com/mydisha/keirouter/backend/internal/mcp"
 	"github.com/mydisha/keirouter/backend/internal/oauth"
 	"github.com/mydisha/keirouter/backend/internal/observ"
 	"github.com/mydisha/keirouter/backend/internal/pipeline"
@@ -59,6 +60,7 @@ type Server struct {
 	chains              *store.ChainRepo
 	aliases             *store.AliasRepo
 	accounts            *store.AccountRepo
+	mcp                 *mcp.Manager
 	pools               *store.ProxyPoolRepo
 	budgets             *store.BudgetRepo
 	budgetEngine        *budget.Engine
@@ -159,6 +161,8 @@ type Deps struct {
 	HealthChecker          *healthcheck.Checker
 	ProviderHealth         *health.Service
 	ProbeRunner            *health.ProbeRunner
+	// MCP is the MCP gateway; nil disables /mcp and /api/mcp.
+	MCP *mcp.Manager
 }
 
 // New builds a gateway Server and wires its routes.
@@ -192,6 +196,7 @@ func New(d Deps) *Server {
 		chains:              d.Chains,
 		aliases:             d.Aliases,
 		accounts:            d.Accounts,
+		mcp:                 d.MCP,
 		pools:               d.Pools,
 		budgets:             d.Budgets,
 		budgetEngine:        d.BudgetEngine,
@@ -249,14 +254,20 @@ func (s *Server) routes() chi.Router {
 	// rewritten path reaches the real /v1/* routes below.
 	r.Use(collapseDoubleV1)
 	r.Use(middleware.RequestID)
+	r.Use(echoRequestID)
 	r.Use(recoverPanics)
 	r.Use(s.securityHeaders)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: s.cfg.Server.CORSOrigins,
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Authorization", "Content-Type", "x-api-key", "X-KeiRouter-Affinity", "X-KeiRouter-Account", skipSkillsHeader, "X-Conversation-ID", "X-Thread-ID", "X-Session-ID", "OpenAI-Conversation-ID"},
-		ExposedHeaders: []string{"X-KeiRouter-Provider", "X-KeiRouter-Model", "X-KeiRouter-Account"},
+		AllowedHeaders: []string{"Authorization", "Content-Type", "x-api-key", "x-goog-api-key", "anthropic-version", "anthropic-beta", "X-KeiRouter-Affinity", "X-KeiRouter-Account", skipSkillsHeader, "X-Conversation-ID", "X-Thread-ID", "X-Session-ID", "OpenAI-Conversation-ID",
+			"MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Session-Id", "Traceparent", "Tracestate", "Last-Event-ID"},
+		ExposedHeaders: []string{"X-KeiRouter-Provider", "X-KeiRouter-Model", "X-KeiRouter-Account", "X-Request-Id", "Retry-After", "Mcp-Session-Id"},
 	}))
+
+	// Crawlers are asked to skip the whole instance; see securityHeaders for
+	// the matching X-Robots-Tag.
+	r.Get("/robots.txt", serveRobots)
 
 	// Health check (unauthenticated).
 	if s.portable != nil {
@@ -269,12 +280,13 @@ func (s *Server) routes() chi.Router {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// Version / info endpoint (unauthenticated).
+	// Info endpoint (unauthenticated). It deliberately omits the build version:
+	// an exact version lets scanners match a public instance to known issues.
+	// The signed-in dashboard still shows it.
 	r.Get("/v1", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"name":    "Kiro Gateway",
-			"version": s.versionString(),
-			"status":  "ok",
+			"name":   "Kiro Gateway",
+			"status": "ok",
 			"endpoints": []string{
 				"/v1/chat/completions",
 				"/v1/messages",
@@ -301,20 +313,26 @@ func (s *Server) routes() chi.Router {
 		})
 	}
 
+	// Cap concurrent in-flight requests to prevent resource exhaustion under
+	// high traffic. Each request holds argon2 goroutines, SQLite connection
+	// time, upstream connections, and buffer pool slots. /v1 and the dashboard
+	// playground share the slots.
+	maxConc := s.cfg.Server.MaxConcurrentRequests
+	if maxConc <= 0 {
+		maxConc = 100 // sensible default for AI gateway workloads
+	}
+	limitInFlight := concurrencyLimiter(maxConc, func(r *http.Request) {
+		newReqTrace(s.consoleLog, r).reject(http.StatusServiceUnavailable, "Rejected · gateway at capacity",
+			fmt.Sprintf("Limit: %d concurrent requests", maxConc),
+			"Every concurrent-request slot is busy (mostly long streams). Raise server.max_concurrent_requests or add capacity.")
+	})
+
+	// MCP gateway (authenticated with the same API keys).
+	s.mountMCP(r, limitInFlight)
+
 	// OpenAI-compatible API surface (authenticated).
 	r.Group(func(r chi.Router) {
-		// Cap concurrent in-flight requests to prevent resource exhaustion
-		// under high traffic. Each request holds argon2 goroutines, SQLite
-		// connection time, upstream connections, and buffer pool slots.
-		maxConc := s.cfg.Server.MaxConcurrentRequests
-		if maxConc <= 0 {
-			maxConc = 100 // sensible default for AI gateway workloads
-		}
-		r.Use(concurrencyLimiter(maxConc, func(r *http.Request) {
-			newReqTrace(s.consoleLog, r).reject(http.StatusServiceUnavailable, "Rejected · gateway at capacity",
-				fmt.Sprintf("Limit: %d concurrent requests", maxConc),
-				"Every concurrent-request slot is busy (mostly long streams). Raise server.max_concurrent_requests or add capacity.")
-		}))
+		r.Use(limitInFlight)
 		r.Use(s.authMiddleware)
 		r.Use(s.requireModelAPIEnabled)
 		if s.portable != nil {
@@ -330,8 +348,8 @@ func (s *Server) routes() chi.Router {
 		r.Post("/v1/responses", s.handleOpenAIResponses)
 
 		// Gemini-native generateContent endpoint. The model + action are in the
-		// URL path ({model}:generateContent), matching Google's SDK clients.
-		r.Post("/v1beta/models/{modelAction}", s.handleGeminiGenerate)
+		// URL path ({model}:generateContent); the model may contain a slash.
+		r.Post("/v1beta/models/*", s.handleGeminiGenerate)
 
 		// Multi-capability endpoints (Phase 2).
 		r.Post("/v1/embeddings", s.handleEmbeddings)
@@ -375,12 +393,15 @@ func (s *Server) routes() chi.Router {
 		})
 	})
 
+	s.mountPlayground(r, limitInFlight)
+
 	// Dashboard admin API. Guarded by loopback access AND a valid dashboard
 	// session, so provider credentials and routing config are never exposed to
 	// an unauthenticated caller, even on localhost.
 	r.Route("/api", func(r chi.Router) {
 		r.Use(s.loopbackOnly)
 		r.Use(s.sessionMiddleware)
+		r.Use(s.passwordChangedRequired)
 		r.Use(s.auditAdmin)
 		s.mountAdmin(r)
 	})

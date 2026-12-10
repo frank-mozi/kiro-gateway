@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/mydisha/keirouter/backend/internal/auth"
 	"github.com/mydisha/keirouter/backend/internal/config"
 	"github.com/mydisha/keirouter/backend/internal/connectors"
 	"github.com/mydisha/keirouter/backend/internal/core"
@@ -34,11 +33,7 @@ func (v *enterpriseTestValidator) Validate(context.Context, core.Credentials) er
 
 func TestKiroEnterpriseRoutesRequireSession(t *testing.T) {
 	server := newAuthGateway(t, config.Default())
-	login, err := http.Post(server.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"`+auth.DefaultPassword+`"}`))
-	require.NoError(t, err)
-	defer login.Body.Close()
-	cookie := findCookie(login.Cookies(), sessionCookie)
-	require.NotNil(t, cookie)
+	cookie := loginWithChangedPassword(t, server.URL)
 	for _, endpoint := range []struct{ method, path string }{
 		{"POST", "/api/kiro/enterprise/start"},
 		{"GET", "/api/kiro/enterprise/status?id=unknown"},

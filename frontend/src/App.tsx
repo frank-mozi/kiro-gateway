@@ -26,6 +26,7 @@ const MediaProviderDetailPage = lazy(routeLoaders["/media-detail"]);
 const ProxyPoolsPage = lazy(routeLoaders["/proxy-pools"]);
 const SkillsPage = lazy(routeLoaders["/skills"]);
 const ConsoleLogPage = lazy(routeLoaders["/console"]);
+const PlaygroundPage = lazy(routeLoaders["/playground"]);
 const SystemPage = lazy(routeLoaders["/system"]);
 const OAuthCallbackPage = lazy(routeLoaders["/oauth-callback"]);
 const KeyPortalPage = lazy(routeLoaders["/portal"]);
@@ -33,6 +34,9 @@ const KeyDetailPage = lazy(routeLoaders["/key-detail"]);
 const GuardrailsPage = lazy(routeLoaders["/guardrails"]);
 const AuditPage = lazy(routeLoaders["/audit"]);
 const ProviderHealthPage = lazy(routeLoaders["/provider-health"]);
+const McpServersPage = lazy(routeLoaders["/mcp-servers"]);
+const McpServerDetailPage = lazy(routeLoaders["/mcp-server-detail"]);
+const McpCallsPage = lazy(routeLoaders["/mcp-calls"]);
 
 function PageFallback() {
   return (
@@ -76,12 +80,16 @@ export function App() {
                 <Route path="proxy-pools" element={<ProxyPoolsPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="console" element={<ConsoleLogPage />} />
+                <Route path="playground" element={<PlaygroundPage />} />
                 <Route path="keys" element={<KeysPage />} />
                 <Route path="keys/:id" element={<KeyDetailPage />} />
                 <Route path="guardrails" element={<GuardrailsPage />} />
                 <Route path="audit" element={<AuditPage />} />
                 <Route path="provider-health" element={<ProviderHealthPage />} />
                 <Route path="provider-health/:provider" element={<ProviderHealthPage />} />
+                <Route path="mcp-servers" element={<McpServersPage />} />
+                <Route path="mcp-servers/calls" element={<McpCallsPage />} />
+                <Route path="mcp-servers/:id" element={<McpServerDetailPage />} />
                 <Route path="plans" element={<PlansPage />} />
                 <Route path="budgets" element={<PlansPage />} />
                 <Route path="system" element={<SystemPage />} />

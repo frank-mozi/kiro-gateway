@@ -42,6 +42,7 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/httputil"
 	"github.com/mydisha/keirouter/backend/internal/identity"
 	"github.com/mydisha/keirouter/backend/internal/limits"
+	"github.com/mydisha/keirouter/backend/internal/mcp"
 	"github.com/mydisha/keirouter/backend/internal/meter"
 	"github.com/mydisha/keirouter/backend/internal/oauth"
 	"github.com/mydisha/keirouter/backend/internal/observ"
@@ -69,6 +70,7 @@ type App struct {
 	guardrailRetention *guardrails.RetentionSweeper
 	meter              *meter.Meter
 	healthChecker      *healthcheck.Checker
+	mcp                *mcp.Manager
 	providerHealth     *health.Service
 	probeRunner        *health.ProbeRunner
 	audit              *audit.Recorder
@@ -136,7 +138,10 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	loadCustomProviders(ctx, db, log)
 	codecs := transform.DefaultRegistry()
 
-	idSvc := identity.New(db.APIKeys())
+	idSvc := identity.New(db.APIKeys(), crypto.NewKeyLookup(masterKey))
+	if err := reconcileKeyLookups(ctx, idSvc, log); err != nil {
+		return nil, err
+	}
 
 	authSvc := auth.New(db.Settings(), cfg.Security.JWTSecret, cfg.Security.SessionTTL)
 	seeded, err := authSvc.EnsureDefaults(ctx)
@@ -146,7 +151,12 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	if seeded {
 		log.Warn("seeded default dashboard password",
 			"password", auth.DefaultPassword,
-			"note", "change it on first login via the onboarding flow")
+			"note", "the admin API stays locked until it is changed on first login")
+	}
+	if !cfg.Security.BindLoopbackOnly && authSvc.UsingDefaultPassword(ctx) {
+		log.Warn("dashboard reachable from the network with the default password",
+			"host", cfg.Server.Host,
+			"note", "sign in and set a new password now; anyone who reaches this port can try the published default")
 	}
 
 	pricing := buildPricing()
@@ -445,6 +455,27 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		return nil
 	}
 
+	mcpManager, err := mcp.NewManager(ctx, db, sealer, mcp.Options{
+		Tenant:       store.DefaultTenantID,
+		Info:         mcp.Implementation{Name: "KeiRouter", Version: version},
+		SyncInterval: cfg.MCP.SyncInterval,
+		CatalogFile:  cfg.MCP.CatalogFile,
+		CatalogOnly:  cfg.MCP.CatalogOnly,
+		Logger:       log.With("component", "mcp"),
+		Limiter:      limiter,
+		CallLimits: limits.EffectiveLimits{
+			RPM:         cfg.MCP.DefaultRPM,
+			Concurrency: cfg.MCP.DefaultConcurrency,
+		},
+		LogRetentionDays: cfg.MCP.LogRetentionDays,
+		Auditor:          mcpAuditor(cfg, auditRec),
+		Guard:            mcpGuard(cfg, guardrailEngine),
+		Metrics:          metrics,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("app: build mcp gateway: %w", err)
+	}
+
 	gw := gateway.New(gateway.Deps{
 		Config:                 cfg,
 		Logger:                 log,
@@ -490,6 +521,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		HealthChecker:          healthChecker,
 		ProviderHealth:         healthSvc,
 		ProbeRunner:            probeRunner,
+		MCP:                    mcpManager,
 	})
 
 	srv := &http.Server{
@@ -513,13 +545,31 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	// usable without a manual "connect" step in the dashboard.
 	seedFreeAccounts(ctx, db.Accounts(), log)
 
-	return &App{cfg: cfg, log: log, db: db, accounts: db.Accounts(), server: srv, keepAlive: keepAlive, guardrailAudit: guardrailAudit, guardrailRetention: guardrailRetention, meter: mtr, healthChecker: healthChecker, providerHealth: healthSvc, probeRunner: probeRunner, audit: auditRec, auditSweeper: auditSweeper, sharedState: sharedState}, nil
+	return &App{cfg: cfg, log: log, db: db, accounts: db.Accounts(), server: srv, keepAlive: keepAlive, guardrailAudit: guardrailAudit, guardrailRetention: guardrailRetention, meter: mtr, healthChecker: healthChecker, mcp: mcpManager, providerHealth: healthSvc, probeRunner: probeRunner, audit: auditRec, auditSweeper: auditSweeper, sharedState: sharedState}, nil
 }
 
 // keyLimiter is the per-key limiter surface the pipeline and gateway need.
 type keyLimiter interface {
 	limits.Limiter
 	gateway.RateLimitController
+}
+
+// mcpAuditor returns the recorder tool calls are audited to, or nil when
+// either audit or MCP tool-call auditing is off.
+func mcpAuditor(cfg config.Config, rec *audit.Recorder) mcp.Auditor {
+	if rec == nil || !cfg.MCP.AuditToolCalls {
+		return nil
+	}
+	return rec
+}
+
+// mcpGuard returns the guardrail engine tool calls are checked with, or nil
+// when MCP guardrails are off.
+func mcpGuard(cfg config.Config, engine *guardrails.Engine) mcp.Guard {
+	if engine == nil || !cfg.MCP.Guardrails {
+		return nil
+	}
+	return engine
 }
 
 // buildLimiter builds the per-key limiter. With limits.backend=redis it also
@@ -701,6 +751,13 @@ func (a *App) Run(ctx context.Context) error {
 			a.healthChecker.Run(ctx, store.DefaultTenantID)
 		}()
 	}
+	if a.mcp != nil {
+		a.bg.Add(1)
+		go func() {
+			defer a.bg.Done()
+			a.mcp.Run(ctx)
+		}()
+	}
 	// Provider health telemetry aggregator (best-effort, non-blocking).
 	// It manages its own goroutine; Close is called during shutdown to flush.
 	if a.providerHealth != nil {
@@ -837,6 +894,29 @@ func resolveDataDir(cfg config.Config) (string, error) {
 		return "", fmt.Errorf("app: create data dir %q: %w", dir, err)
 	}
 	return dir, nil
+}
+
+// reconcileKeyLookups gives every stored API key the keyed lookup index before
+// the server takes traffic, so keys minted before it existed authenticate on
+// the fast path. A failure stops startup like a failed migration would.
+func reconcileKeyLookups(ctx context.Context, idSvc *identity.Service, log *slog.Logger) error {
+	start := time.Now()
+	st, err := idSvc.ReconcileLookups(ctx)
+	if err != nil {
+		return fmt.Errorf("app: index api keys: %w", err)
+	}
+	if st.Indexed > 0 {
+		log.Info("indexed api keys", "count", st.Indexed, "duration", time.Since(start).Round(time.Millisecond))
+	}
+	if st.Reindexed > 0 {
+		log.Warn("api keys were indexed under a different master key and have been re-indexed",
+			"count", st.Reindexed,
+			"note", "the master key changed; keep it stable, it also protects stored credentials")
+	}
+	if st.Skipped > 0 {
+		log.Warn("api keys with a malformed lookup hash were skipped; they cannot authenticate", "count", st.Skipped)
+	}
+	return nil
 }
 
 // loadOrCreateMasterKey resolves the envelope-encryption root key. Precedence:
@@ -1065,11 +1145,39 @@ func buildModelPrices(ctx context.Context, db *store.DB, log *slog.Logger) map[s
 		if model.InputPerM <= 0 && model.OutputPerM <= 0 {
 			continue
 		}
-		out[model.ProviderID+"/"+model.ModelID] = meter.Price{
+		key := model.ProviderID + "/" + model.ModelID
+		price := meter.Price{
 			InputPerM: model.InputPerM, OutputPerM: model.OutputPerM,
 			CachedInputPerM: model.InputPerM, CacheWritePerM: model.InputPerM,
 			ReasoningPerM: model.OutputPerM, Source: "custom", Estimated: false,
 		}
+		if vendor, ok := out[key]; ok {
+			inheritCacheRates(&price, vendor)
+		}
+		out[key] = price
 	}
 	return out
+}
+
+// inheritCacheRates gives a custom price the cache tiers of the vendor price
+// it overrides. A custom row stores only input and output rates; treating
+// cached input as full input billed cached-heavy agent traffic at up to 50×
+// the vendor rate (Cloudflare DeepSeek: $0.30 input vs $0.006 cached). Tiers
+// scale with the custom input rate so an operator markup applies to them too.
+// Without a vendor row for the same provider/model the full rate stays: a
+// reseller's caching discount cannot be assumed.
+func inheritCacheRates(p *meter.Price, vendor meter.Price) {
+	if p.InputPerM <= 0 || vendor.InputPerM <= 0 {
+		return
+	}
+	scale := p.InputPerM / vendor.InputPerM
+	if vendor.CachedInputPerM > 0 {
+		p.CachedInputPerM = vendor.CachedInputPerM * scale
+	}
+	if vendor.CacheWritePerM > 0 {
+		p.CacheWritePerM = vendor.CacheWritePerM * scale
+	}
+	if vendor.CacheWrite1hPerM > 0 {
+		p.CacheWrite1hPerM = vendor.CacheWrite1hPerM * scale
+	}
 }
