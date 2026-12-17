@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -206,7 +207,14 @@ func sqlitePragmaQuery(pragmas []string) string {
 func sqlitePath(cfg config.DatabaseConfig, dataDir string) string {
 	path := cfg.DSN
 	if path == "" {
-		path = dataDir + "/keirouter.db"
+		path = dataDir + "/kiro-gateway.db"
+		// Keep using the database created by earlier builds.
+		legacy := dataDir + "/keirouter.db"
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if info, lerr := os.Stat(legacy); lerr == nil && info.Mode().IsRegular() {
+				path = legacy
+			}
+		}
 	}
 	return path
 }

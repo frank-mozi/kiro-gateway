@@ -498,3 +498,23 @@ func TestSQLitePool_InMemorySurvivesIdle(t *testing.T) {
 	require.Equal(t, 7, v)
 	require.Zero(t, db.SQL().Stats().MaxIdleTimeClosed)
 }
+
+func TestSQLitePath_PrefersExistingLegacyDatabase(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.DatabaseConfig{Driver: "sqlite"}
+	if got := sqlitePath(cfg, dir); got != dir+"/kiro-gateway.db" {
+		t.Fatalf("fresh install path = %s", got)
+	}
+	if err := os.WriteFile(dir+"/keirouter.db", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sqlitePath(cfg, dir); got != dir+"/keirouter.db" {
+		t.Fatalf("legacy database ignored, got %s", got)
+	}
+	if err := os.WriteFile(dir+"/kiro-gateway.db", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sqlitePath(cfg, dir); got != dir+"/kiro-gateway.db" {
+		t.Fatalf("new database should win, got %s", got)
+	}
+}

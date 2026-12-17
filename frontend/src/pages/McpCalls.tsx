@@ -67,7 +67,7 @@ export function McpCallsPage() {
 
   return (
     <>
-      <PageHeader title="Tool calls" description="Every MCP tool call through KeiRouter: who called what, and how it ended." />
+      <PageHeader title="Tool calls" description="Every MCP tool call through Kiro Gateway: who called what, and how it ended." />
 
       <div className="mb-4 flex justify-end">
         <SegmentedControl value={period} onChange={setPeriod} options={PERIODS} label="Time range" />
@@ -83,14 +83,14 @@ export function McpCallsPage() {
             <Kpi
               label="Error rate"
               value={st ? (st.error_rate === null ? <span className="text-fg-faint">n/a</span> : `${(st.error_rate * 100).toFixed(1)}%`) : <Skeleton className="h-8 w-16" />}
-              hint={st && st.error_rate !== null ? "excludes calls KeiRouter stopped" : undefined}
+              hint={st && st.error_rate !== null ? "excludes calls Kiro Gateway stopped" : undefined}
             />
             <Kpi
               label="p95 latency"
               value={st ? (st.p95_latency_ms === null ? <span className="text-fg-faint">n/a</span> : <span className="font-mono">{formatMs(st.p95_latency_ms)}</span>) : <Skeleton className="h-8 w-16" />}
             />
             <Kpi
-              label="Stopped by KeiRouter"
+              label="Stopped by Kiro Gateway"
               value={st ? stopped.toLocaleString("en-US") : <Skeleton className="h-8 w-16" />}
               hint={st ? "denied, rate limited or blocked by a guardrail" : undefined}
             />

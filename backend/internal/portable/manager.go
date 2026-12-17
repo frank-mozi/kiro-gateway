@@ -355,11 +355,7 @@ func (m *Manager) start(directory string, hold bool) error {
 	if info, err := os.Stat(filepath.Join(base, "frontend", "dist", "index.html")); err != nil || !info.Mode().IsRegular() {
 		return errors.New("frontend/dist/index.html is missing; extract the complete portable bundle")
 	}
-	binary := feedBinaryName(runtime.GOOS)
-	if directory == "." {
-		binary = BinaryName(runtime.GOOS)
-	}
-	cmd := exec.Command(filepath.Join(base, binary), "start", "--no-browser", "--managed")
+	cmd := exec.Command(releaseBinary(base, runtime.GOOS), "start", "--no-browser", "--managed")
 	cmd.Dir = base
 	instance := randomID()
 	cmd.Env = privateEnvironment(map[string]string{
@@ -478,7 +474,7 @@ func (m *Manager) install(wanted string) error {
 	}
 	defer func() {
 		_, journalErr := os.Stat(filepath.Join(m.root, "transaction.json"))
-		if errors.Is(journalErr, os.ErrNotExist) && m.current != target && (m.child == nil || m.child.cmd.Path != filepath.Join(m.root, target, feedBinaryName(runtime.GOOS))) {
+		if errors.Is(journalErr, os.ErrNotExist) && m.current != target && (m.child == nil || m.child.cmd.Path != releaseBinary(filepath.Join(m.root, target), runtime.GOOS)) {
 			if err := os.RemoveAll(filepath.Join(m.root, target)); err != nil {
 				fmt.Fprintln(m.log, "cannot clean unused staged release:", err)
 			}

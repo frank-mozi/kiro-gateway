@@ -348,7 +348,7 @@ function SavingsCardContent({ data }: { data: SavingsCardData }) {
           }}
         >
           <span style={{ fontSize: 14, fontWeight: 600, color: C.textSecondary }}>
-            keirouter.dev
+            Kiro Gateway
           </span>
           <span style={{ fontSize: 14, fontWeight: 500, color: C.textMuted }}>
             AI Routing, Optimized.

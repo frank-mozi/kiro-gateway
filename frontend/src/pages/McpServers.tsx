@@ -64,7 +64,7 @@ export function McpServersPage() {
     onSuccess: (srv) => {
       qc.invalidateQueries({ queryKey: ["mcp-servers"] });
       setPreset(null);
-      if (srv.sync_error) toast.error(`${srv.name} was saved, but KeiRouter could not load its tools`, srv.sync_error);
+      if (srv.sync_error) toast.error(`${srv.name} was saved, but Kiro Gateway could not load its tools`, srv.sync_error);
       else toast.success(`${srv.name} added`, `${srv.exposed_tool_count} tools available.`);
       navigate(`/mcp-servers/${srv.id}`);
     },

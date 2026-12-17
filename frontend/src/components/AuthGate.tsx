@@ -180,7 +180,7 @@ function LoginScreen() {
         </form>
       </div>
       <p id={hintId} className="rounded-b-2xl border-t border-line bg-subtle px-6 py-3 text-center text-[12px] text-fg-muted">
-        First run? The default password is <code className="font-mono text-fg">keirouter</code>.
+        First run? The default password is <code className="font-mono text-fg">kiro-gateway</code>.
       </p>
     </AuthShell>
   );

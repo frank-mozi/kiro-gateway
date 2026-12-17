@@ -361,7 +361,7 @@ export function useChat({
           const message =
             error instanceof PlaygroundError || error instanceof StreamError
               ? error.message
-              : "Can't reach KeiRouter. Check that the gateway is running, then try again.";
+              : "Can't reach Kiro Gateway. Check that the gateway is running, then try again.";
           updateAssistant(conversation.id, reply.id, {
             status: "error",
             error: {

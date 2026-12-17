@@ -169,11 +169,7 @@ func TestPublishDefaultReleaseTargets(t *testing.T) {
 		}
 		found := false
 		for _, file := range archive.File {
-			legacyPath := "keirouter/keirouter"
-			if goos == "windows" {
-				legacyPath += ".exe"
-			}
-			if file.Name == legacyPath {
+			if file.Name == bundleRoot+"/"+BinaryName(goos) {
 				found = true
 				if goos != "windows" && file.Mode().Perm()&0111 == 0 {
 					t.Errorf("%s executable has no execute permission", goos)
@@ -223,7 +219,7 @@ func TestRejectTamperedRelease(t *testing.T) {
 }
 
 func TestUnsafeArchives(t *testing.T) {
-	for _, name := range []string{"../outside", "keirouter/../../outside", "keirouter/C:/outside", `keirouter/a\b`, "keirouter/CON", "keirouter/x.", "other/file"} {
+	for _, name := range []string{"../outside", "keirouter/../../outside", "keirouter/C:/outside", `keirouter/a\b`, "keirouter/CON", "keirouter/x.", "other/file", "kiro-gateway/../../outside", "kiro-gateway/C:/outside", `kiro-gateway/a\b`, "kiro-gateway/CON", "kiro-gateway/x."} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "bad.zip")
@@ -274,5 +270,52 @@ func TestRestorePreservesFailedData(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "transaction.json")); !os.IsNotExist(err) {
 		t.Fatal("recovery journal not committed")
+	}
+}
+
+func writeZip(t *testing.T, path string, names ...string) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(file)
+	for _, name := range names {
+		entry, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.Write([]byte("data"))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+}
+
+func TestExtractAcceptsLegacyRootButNotMixedRoots(t *testing.T) {
+	root := t.TempDir()
+	legacy := filepath.Join(root, "legacy.zip")
+	writeZip(t, legacy, "keirouter/"+legacyBinaryName(runtime.GOOS), "keirouter/release.json")
+	if err := extract(legacy, filepath.Join(root, "legacy")); err != nil {
+		t.Fatalf("legacy package rejected: %v", err)
+	}
+	dir := filepath.Join(root, "legacy", "keirouter")
+	if got := releaseBinary(dir, runtime.GOOS); filepath.Base(got) != legacyBinaryName(runtime.GOOS) {
+		t.Fatalf("legacy binary not found, got %s", got)
+	}
+	mixed := filepath.Join(root, "mixed.zip")
+	writeZip(t, mixed, "kiro-gateway/release.json", "keirouter/"+legacyBinaryName(runtime.GOOS))
+	if err := extract(mixed, filepath.Join(root, "mixed")); err == nil {
+		t.Fatal("mixed archive roots accepted")
+	}
+}
+
+func TestReleaseBinaryPrefersKiroGateway(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, legacyBinaryName(runtime.GOOS)), "old")
+	put(t, filepath.Join(dir, BinaryName(runtime.GOOS)), "new")
+	if got := releaseBinary(dir, runtime.GOOS); filepath.Base(got) != BinaryName(runtime.GOOS) {
+		t.Fatalf("expected kiro-gateway binary, got %s", got)
 	}
 }

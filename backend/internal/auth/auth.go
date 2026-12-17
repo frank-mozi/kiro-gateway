@@ -28,7 +28,11 @@ import (
 
 // DefaultPassword is seeded on first run. The onboarding flow prompts the
 // operator to change it; a warning is logged while it remains in use.
-const DefaultPassword = "keirouter"
+const DefaultPassword = "kiro-gateway"
+
+// legacyDefaultPassword was seeded by earlier builds. Installs that never
+// changed it must still count as using a published default.
+const legacyDefaultPassword = "keirouter"
 
 // Settings keys used to persist auth state.
 const (
@@ -159,7 +163,12 @@ func (s *Service) UsingDefaultPassword(ctx context.Context) bool {
 		return s.defaultVal
 	}
 	ok, err := crypto.VerifyPassword(DefaultPassword, hash)
-	s.defaultHash, s.defaultVal = hash, err == nil && ok
+	isDefault := err == nil && ok
+	if !isDefault {
+		ok, err = crypto.VerifyPassword(legacyDefaultPassword, hash)
+		isDefault = err == nil && ok
+	}
+	s.defaultHash, s.defaultVal = hash, isDefault
 	return s.defaultVal
 }
 

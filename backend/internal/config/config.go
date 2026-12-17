@@ -91,7 +91,7 @@ type ServerConfig struct {
 type DatabaseConfig struct {
 	// Driver is "sqlite" (default, zero-config) or "postgres".
 	Driver string `koanf:"driver"`
-	// DSN is the connection string. Empty with sqlite => <data_dir>/keirouter.db.
+	// DSN is the connection string. Empty with sqlite => <data_dir>/kiro-gateway.db (or an existing keirouter.db).
 	DSN string `koanf:"dsn"`
 	// MaxOpenConns/MaxIdleConns tune the pool. Zero picks per-engine defaults
 	// (SQLite keeps 2 idle connections to bound its per-connection page caches).

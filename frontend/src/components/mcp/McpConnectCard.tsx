@@ -31,25 +31,25 @@ export function snippetFor(client: Client, url: string): { code: string; languag
     case "claude":
       return {
         language: "bash",
-        code: `claude mcp add --transport http keirouter ${url} \\\n  --header "Authorization: Bearer ${KEY}"`,
+        code: `claude mcp add --transport http kiro-gateway ${url} \\\n  --header "Authorization: Bearer ${KEY}"`,
         note: "Then run /mcp in Claude Code to see the tools.",
       };
     case "cursor":
       return {
         language: "json",
-        code: JSON.stringify({ mcpServers: { keirouter: { url, headers: { Authorization: `Bearer ${KEY}` } } } }, null, 2),
+        code: JSON.stringify({ mcpServers: { "kiro-gateway": { url, headers: { Authorization: `Bearer ${KEY}` } } } }, null, 2),
         note: "Add to ~/.cursor/mcp.json, or .cursor/mcp.json in a project.",
       };
     case "vscode":
       return {
         language: "json",
-        code: JSON.stringify({ servers: { keirouter: { type: "http", url, headers: { Authorization: `Bearer ${KEY}` } } } }, null, 2),
+        code: JSON.stringify({ servers: { "kiro-gateway": { type: "http", url, headers: { Authorization: `Bearer ${KEY}` } } } }, null, 2),
         note: "Add to .vscode/mcp.json in the workspace.",
       };
     case "codex":
       return {
         language: "toml",
-        code: `[mcp_servers.keirouter]\nurl = "${url}"\nbearer_token_env_var = "KEIROUTER_API_KEY"`,
+        code: `[mcp_servers.kiro-gateway]\nurl = "${url}"\nbearer_token_env_var = "KEIROUTER_API_KEY"`,
         note: "Add to ~/.codex/config.toml and export KEIROUTER_API_KEY with your key.",
       };
     default:

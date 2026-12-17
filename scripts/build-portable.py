@@ -1,4 +1,4 @@
-"""Build the three public portable bundles and one schema-1 local update feed on Windows."""
+"""Build the public portable bundles (Windows, Linux, macOS) and one schema-1 update feed on Windows."""
 import argparse
 import base64
 import hashlib
@@ -14,7 +14,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = ("windows", "linux", "darwin")
+# windows/amd64 must come first: its binary signs the feed for every target.
+TARGETS = (("windows", "amd64"), ("linux", "amd64"), ("linux", "arm64"), ("darwin", "amd64"), ("darwin", "arm64"))
 PRODUCT = "kiro-gateway"
 
 
@@ -63,14 +64,14 @@ def main():
         out = Path(work) / dest.name
         feed = out / "update-feed"
         launcher = out / "windows-amd64" / PRODUCT / f"{PRODUCT}.exe"
-        for goos in TARGETS:
-            bundle = out / f"{goos}-amd64" / PRODUCT
+        for goos, arch in TARGETS:
+            bundle = out / f"{goos}-{arch}" / PRODUCT
             bundle.mkdir(parents=True)
             exe = PRODUCT + (".exe" if goos == "windows" else "")
             subprocess.run([args.go, "build", "-trimpath", "-ldflags",
                             f"-s -w -X main.Version={args.version}", "-o", str(bundle / exe),
                             "./backend/cmd/keirouter"], cwd=ROOT, check=True,
-                           env=dict(os.environ, GOOS=goos, GOARCH="amd64", CGO_ENABLED="0"))
+                           env=dict(os.environ, GOOS=goos, GOARCH=arch, CGO_ENABLED="0"))
             shutil.copytree(ROOT / "frontend/dist", bundle / "frontend/dist")
             shutil.copytree(notices, bundle / "dependency-notices")
             shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
@@ -79,10 +80,10 @@ def main():
                 key = Path(secrets) / "publisher.key"
                 subprocess.run([launcher, "release", "keygen", "--out", key], check=True)
             subprocess.run([launcher, "release", "publish", "--bundle", bundle, "--out", feed,
-                            "--version", args.version, "--os", goos, "--arch", "amd64",
+                            "--version", args.version, "--os", goos, "--arch", arch,
                             "--key", key, "--notes", args.notes], check=True)
             suffix = "zip" if goos == "windows" else "tar.gz"
-            archive = out / f"{PRODUCT}_portable-{args.version}_{goos}_amd64.{suffix}"
+            archive = out / f"{PRODUCT}_portable-{args.version}_{goos}_{arch}.{suffix}"
             install_archive(bundle, archive, goos)
             Path(str(archive) + ".sha256").write_text(checksum(archive), encoding="ascii")
 

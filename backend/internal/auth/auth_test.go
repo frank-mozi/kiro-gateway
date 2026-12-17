@@ -128,3 +128,10 @@ func TestSession_SigningKeyPersistsAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, svc2.VerifySession(token))
 }
+func TestUsingDefaultPassword_RecognisesLegacyDefault(t *testing.T) {
+	svc, ctx := newTestAuth(t)
+	hash, err := crypto.HashPassword(legacyDefaultPassword)
+	require.NoError(t, err)
+	require.NoError(t, svc.settings.Set(ctx, keyPasswordHash, hash))
+	require.True(t, svc.UsingDefaultPassword(ctx), "installs seeded by earlier builds still use a published default")
+}

@@ -75,11 +75,34 @@ func BinaryName(goos string) string {
 }
 
 // Schema 1 launchers validate and start this exact filename inside signed feeds.
-func feedBinaryName(goos string) string {
+// bundleRoot is the only top-level directory of a published package, so each
+// update payload is also a complete extract-and-run bundle.
+const bundleRoot = "kiro-gateway"
+
+// legacyBundleRoot and legacyBinaryName describe packages written by
+// publishers up to 0.4.22. They stay readable so existing release
+// directories, rollbacks and older feeds keep working.
+const legacyBundleRoot = "keirouter"
+
+func legacyBinaryName(goos string) string {
 	if goos == "windows" {
 		return "keirouter.exe"
 	}
 	return "keirouter"
+}
+
+// releaseBinary returns the gateway executable inside a bundle directory,
+// preferring the current name and falling back to the legacy one.
+func releaseBinary(dir, goos string) string {
+	current := filepath.Join(dir, BinaryName(goos))
+	if info, err := os.Stat(current); err == nil && info.Mode().IsRegular() {
+		return current
+	}
+	legacy := filepath.Join(dir, legacyBinaryName(goos))
+	if info, err := os.Stat(legacy); err == nil && info.Mode().IsRegular() {
+		return legacy
+	}
+	return current
 }
 
 func newer(current, candidate string) bool {
@@ -342,14 +365,11 @@ func Publish(bundle, directory, version, goos, arch, keyPath, notes string) erro
 			if err != nil {
 				return err
 			}
-			entry := filepath.ToSlash(relative)
+			h := &zip.FileHeader{Name: bundleRoot + "/" + filepath.ToSlash(relative), Method: zip.Deflate}
+			h.SetMode(0644)
 			if relative == BinaryName(goos) {
-				entry = feedBinaryName(goos)
-			}
-			h := &zip.FileHeader{Name: "keirouter/" + entry, Method: zip.Deflate}
-			h.SetMode(0600)
-			if goos != "windows" && relative == BinaryName(goos) {
-				h.SetMode(0700)
+				// Unix unzip tools honour this, so the extracted binary runs as is.
+				h.SetMode(0755)
 			}
 			w, err := zw.CreateHeader(h)
 			if err != nil {
@@ -367,7 +387,7 @@ func Publish(bundle, directory, version, goos, arch, keyPath, notes string) erro
 			return err
 		}
 	}
-	w, err := zw.Create("keirouter/release.json")
+	w, err := zw.Create(bundleRoot + "/release.json")
 	if err != nil {
 		return err
 	}
@@ -445,7 +465,10 @@ func stageRelease(root string, source Source, release Release) (string, error) {
 	if err := extract(filepath.Join(work, "package.zip"), unpacked); err != nil {
 		return "", err
 	}
-	bundle := filepath.Join(unpacked, "keirouter")
+	bundle := filepath.Join(unpacked, bundleRoot)
+	if _, err := os.Lstat(bundle); errors.Is(err, os.ErrNotExist) {
+		bundle = filepath.Join(unpacked, legacyBundleRoot)
+	}
 	raw, err := readLimited(filepath.Join(bundle, "release.json"), 4096)
 	if err != nil {
 		return "", err
@@ -457,13 +480,14 @@ func stageRelease(root string, source Source, release Release) (string, error) {
 	if info != (bundleInfo{Product, release.Version, runtime.GOOS, runtime.GOARCH}) {
 		return "", errors.New("package metadata does not match signed release")
 	}
-	for _, path := range []string{feedBinaryName(runtime.GOOS), filepath.Join("frontend", "dist", "index.html")} {
+	binary := filepath.Base(releaseBinary(bundle, runtime.GOOS))
+	for _, path := range []string{binary, filepath.Join("frontend", "dist", "index.html")} {
 		info, err := os.Stat(filepath.Join(bundle, path))
 		if err != nil || !info.Mode().IsRegular() {
 			return "", fmt.Errorf("missing required file: %s", path)
 		}
 	}
-	if err := os.Chmod(filepath.Join(bundle, feedBinaryName(runtime.GOOS)), 0700); err != nil {
+	if err := os.Chmod(filepath.Join(bundle, binary), 0700); err != nil {
 		return "", err
 	}
 	target := filepath.Join("releases", release.Version)
@@ -487,10 +511,14 @@ func extract(archive, target string) error {
 	}
 	var total uint64
 	seen := map[string]bool{}
+	root := ""
 	for _, f := range zr.File {
 		name := strings.TrimSuffix(f.Name, "/")
 		parts := strings.Split(name, "/")
-		if len(parts) < 1 || parts[0] != "keirouter" {
+		if root == "" && (parts[0] == bundleRoot || parts[0] == legacyBundleRoot) {
+			root = parts[0]
+		}
+		if root == "" || parts[0] != root {
 			return errors.New("unexpected archive root")
 		}
 		for _, part := range parts {

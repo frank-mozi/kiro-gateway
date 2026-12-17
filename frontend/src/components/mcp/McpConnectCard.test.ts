@@ -19,7 +19,7 @@ describe("snippetFor", () => {
   });
   it("produces valid JSON for JSON clients", () => {
     expect(() => JSON.parse(snippetFor("cursor", url).code)).not.toThrow();
-    expect(JSON.parse(snippetFor("vscode", url).code).servers.keirouter.type).toBe("http");
+    expect(JSON.parse(snippetFor("vscode", url).code).servers["kiro-gateway"].type).toBe("http");
   });
   it("reads the Codex key from an environment variable", () => {
     expect(snippetFor("codex", url).code).toContain('bearer_token_env_var = "KEIROUTER_API_KEY"');
