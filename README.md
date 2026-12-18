@@ -4,7 +4,7 @@ Kiro Gateway 把 Kiro 企业账号接入本机网关，供 Claude Code CLI 和 C
 
 ## 快速开始
 
-1. 从 [GitHub Releases](https://github.com/frank-mozi/kiro-gateway/releases) 下载适合平台的 **`kiro-gateway_portable-…`** 完整包：Windows 用 ZIP，Linux 和 macOS 用 TAR.GZ（Apple 芯片选 `darwin_arm64`）。`kiro-gateway_update_…` 是在线更新使用的升级包，不需要手动下载。
+1. 从 [GitHub Releases](https://github.com/frank-mozi/kiro-gateway/releases) 下载适合平台的 **`kiro-gateway_portable-…`** 完整包：Windows 用 ZIP，Linux 和 macOS 用 TAR.GZ（macOS 包为 x64 版本，Apple 芯片通过 Rosetta 2 运行）。`kiro-gateway_<版本>_<系统>_<架构>.zip` 是在线更新使用的升级包，不需要手动下载。
 2. 将整个包解压到固定的、仅当前用户可写的目录。Windows 双击 `kiro-gateway.exe`；Linux/macOS 在解压目录运行 `./kiro-gateway`。如果浏览器没有打开，手动访问 <http://127.0.0.1:20180/>。
 3. 在控制台点“认证”。在 Kiro 页面选 **Your Organization**，填写工作邮箱并完成组织身份认证。
 4. 启用模型 API，在“Claude 设置”或“Codex 设置”中选择模型并保存。Claude Code 可用 `/effort` 指定推理强度；未显式指定时沿用 Kiro 默认值。实际可调用的模型取决于账号权限。
@@ -130,17 +130,16 @@ npm.cmd --prefix frontend run typecheck
 
 ### 打包发布
 
-`scripts/build-portable.py` 在 Windows 上一次构建 Windows x64、Linux x64 / arm64 和 macOS x64 / arm64 五个绿色包，并生成签名更新源。需要 Python 3.11+、Go 和 Node.js：
+`scripts/build-portable.py` 在 Windows 上一次构建 Windows x64、Linux x64 和 macOS x64 三个绿色包，并生成签名更新源。需要 Python 3.11+、Go 和 Node.js：
 
 ```powershell
-python scripts/build-portable.py 0.4.24 --notices <依赖许可证目录> --key <离线签名私钥> --notes "发布说明"
+python scripts/build-portable.py 0.4.25 --notices <依赖许可证目录> --key <离线签名私钥> --notes "发布说明"
 ```
 
 输出在 `dist/portable-<版本>/`：
 
 - `kiro-gateway_portable-<版本>_<系统>_<架构>.zip` 或 `.tar.gz`：完整绿色包，解压即用，也用于手动替换。
-- `update-feed/`：`manifest.json`、各平台升级包 `kiro-gateway_update_<版本>_<系统>_<架构>.zip`、`checksums.txt` 和 `publisher-public-key.txt`。
-- `SHA256SUMS.txt`：完整包和升级包的校验和，随 Release 上传。
+- `update-feed/`：`manifest.json`、各平台升级包 `kiro-gateway_<版本>_<系统>_<架构>.zip`（为兼容 0.4.22 启动器，包内保留 `keirouter/` 目录结构）、`checksums.txt` 和 `publisher-public-key.txt`。
 - `kiro-gateway_update-feed-<版本>.zip`：更新源归档，仅本地留存。
 
 脚本会验证清单签名并逐个核对 SHA-256，目标目录已存在时拒绝覆盖。不传 `--key` 会生成临时密钥，只适合本地测试：其公钥与已发布版本不同，已安装的网关会拒绝这次更新。正式私钥用 `kiro-gateway release keygen --out <路径>` 生成，保存在代码库和构建目录之外。

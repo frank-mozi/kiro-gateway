@@ -365,7 +365,13 @@ func Publish(bundle, directory, version, goos, arch, keyPath, notes string) erro
 			if err != nil {
 				return err
 			}
-			h := &zip.FileHeader{Name: bundleRoot + "/" + filepath.ToSlash(relative), Method: zip.Deflate}
+			// Update packages keep the legacy layout (keirouter/keirouter[.exe])
+			// because 0.4.22 launchers only accept that archive root and binary name.
+			entry := filepath.ToSlash(relative)
+			if relative == BinaryName(goos) {
+				entry = legacyBinaryName(goos)
+			}
+			h := &zip.FileHeader{Name: legacyBundleRoot + "/" + entry, Method: zip.Deflate}
 			h.SetMode(0644)
 			if relative == BinaryName(goos) {
 				// Unix unzip tools honour this, so the extracted binary runs as is.
@@ -387,7 +393,7 @@ func Publish(bundle, directory, version, goos, arch, keyPath, notes string) erro
 			return err
 		}
 	}
-	w, err := zw.Create(bundleRoot + "/release.json")
+	w, err := zw.Create(legacyBundleRoot + "/release.json")
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 # windows/amd64 must come first: its binary signs the feed for every target.
-TARGETS = (("windows", "amd64"), ("linux", "amd64"), ("linux", "arm64"), ("darwin", "amd64"), ("darwin", "arm64"))
+# One package per platform; darwin/amd64 also runs on Apple silicon through Rosetta 2.
+TARGETS = (("windows", "amd64"), ("linux", "amd64"), ("darwin", "amd64"))
 PRODUCT = "kiro-gateway"
 
 
@@ -115,8 +116,6 @@ if (!crypto.verify(null, Buffer.from(payload,'base64'), key, Buffer.from(signatu
             for p in [manifest, feed / "publisher-public-key.txt", checks, *assets]:
                 z.write(p, p.name)
         Path(str(archive) + ".sha256").write_text(checksum(archive), encoding="ascii")
-        # Release-page checksums: full install packages plus the signed upgrade packages.
-        (out / "SHA256SUMS.txt").write_text("".join(map(checksum, [*installs, *assets])), encoding="ascii")
         out.rename(dest)
     print(dest)
 

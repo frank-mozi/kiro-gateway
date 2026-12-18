@@ -130,14 +130,15 @@ func stageOnline(ctx context.Context, client *http.Client, root string, s Source
 }
 
 // UpdateAssetName is the release file name of a platform upgrade package.
+// 0.4.22 launchers require exactly this name, so it cannot change.
 // Full portable bundles use the "kiro-gateway_portable-" prefix instead.
 func UpdateAssetName(version, goos, arch string) string {
-	return fmt.Sprintf("kiro-gateway_update_%s_%s_%s.zip", version, goos, arch)
+	return fmt.Sprintf("kiro-gateway_%s_%s_%s.zip", version, goos, arch)
 }
 
-// updateAssetName accepts the current name and the pre-0.4.24 name
-// "kiro-gateway_<version>_<os>_<arch>.zip" for the same version and platform.
+// updateAssetName accepts the current name and the withdrawn 0.4.24 name
+// "kiro-gateway_update_<version>_<os>_<arch>.zip" for the same version and platform.
 func updateAssetName(file, version, goos, arch string) bool {
 	return file == UpdateAssetName(version, goos, arch) ||
-		file == fmt.Sprintf("kiro-gateway_%s_%s_%s.zip", version, goos, arch)
+		file == fmt.Sprintf("kiro-gateway_update_%s_%s_%s.zip", version, goos, arch)
 }

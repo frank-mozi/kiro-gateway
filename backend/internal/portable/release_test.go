@@ -169,7 +169,10 @@ func TestPublishDefaultReleaseTargets(t *testing.T) {
 		}
 		found := false
 		for _, file := range archive.File {
-			if file.Name == bundleRoot+"/"+BinaryName(goos) {
+			if strings.HasPrefix(file.Name, bundleRoot+"/") {
+				t.Errorf("%s update package must use the legacy root: %s", goos, file.Name)
+			}
+			if file.Name == legacyBundleRoot+"/"+legacyBinaryName(goos) {
 				found = true
 				if goos != "windows" && file.Mode().Perm()&0111 == 0 {
 					t.Errorf("%s executable has no execute permission", goos)
@@ -321,12 +324,12 @@ func TestReleaseBinaryPrefersKiroGateway(t *testing.T) {
 }
 
 func TestUpdateAssetName(t *testing.T) {
-	if got := UpdateAssetName("0.4.24", "linux", "arm64"); got != "kiro-gateway_update_0.4.24_linux_arm64.zip" {
+	if got := UpdateAssetName("0.4.24", "linux", "arm64"); got != "kiro-gateway_0.4.24_linux_arm64.zip" {
 		t.Fatalf("update asset name %q", got)
 	}
 	for file, want := range map[string]bool{
 		"kiro-gateway_update_0.4.24_linux_arm64.zip":   true,
-		"kiro-gateway_0.4.24_linux_arm64.zip":          true, // published by 0.4.23 and earlier
+		"kiro-gateway_0.4.24_linux_arm64.zip":          true, // the only name 0.4.22 accepts
 		"kiro-gateway_update_0.4.23_linux_arm64.zip":   false,
 		"kiro-gateway_update_0.4.24_linux_amd64.zip":   false,
 		"kiro-gateway_portable-0.4.24_linux_arm64.zip": false,
