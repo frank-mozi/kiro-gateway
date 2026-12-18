@@ -323,7 +323,7 @@ func Publish(bundle, directory, version, goos, arch, keyPath, notes string) erro
 			return errors.New("this version/target is immutable; publish a new version")
 		}
 	}
-	name := fmt.Sprintf("kiro-gateway_%s_%s_%s.zip", version, goos, arch)
+	name := UpdateAssetName(version, goos, arch)
 	path := filepath.Join(directory, name)
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {

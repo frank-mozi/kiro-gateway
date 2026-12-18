@@ -319,3 +319,20 @@ func TestReleaseBinaryPrefersKiroGateway(t *testing.T) {
 		t.Fatalf("expected kiro-gateway binary, got %s", got)
 	}
 }
+
+func TestUpdateAssetName(t *testing.T) {
+	if got := UpdateAssetName("0.4.24", "linux", "arm64"); got != "kiro-gateway_update_0.4.24_linux_arm64.zip" {
+		t.Fatalf("update asset name %q", got)
+	}
+	for file, want := range map[string]bool{
+		"kiro-gateway_update_0.4.24_linux_arm64.zip":   true,
+		"kiro-gateway_0.4.24_linux_arm64.zip":          true, // published by 0.4.23 and earlier
+		"kiro-gateway_update_0.4.23_linux_arm64.zip":   false,
+		"kiro-gateway_update_0.4.24_linux_amd64.zip":   false,
+		"kiro-gateway_portable-0.4.24_linux_arm64.zip": false,
+	} {
+		if updateAssetName(file, "0.4.24", "linux", "arm64") != want {
+			t.Errorf("updateAssetName(%q) = %v", file, !want)
+		}
+	}
+}

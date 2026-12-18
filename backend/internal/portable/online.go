@@ -106,8 +106,7 @@ func stageOnline(ctx context.Context, client *http.Client, root string, s Source
 	if err != nil {
 		return "", err
 	}
-	want := fmt.Sprintf("kiro-gateway_%s_%s_%s.zip", release.Version, a.OS, a.Arch)
-	if a.File != want {
+	if !updateAssetName(a.File, release.Version, a.OS, a.Arch) {
 		return "", errors.New("unexpected platform asset filename in signed release")
 	}
 	dir, err := os.MkdirTemp(filepath.Join(root, "downloads"), "github-*")
@@ -128,4 +127,17 @@ func stageOnline(ctx context.Context, client *http.Client, root string, s Source
 		return "", errors.New("incomplete GitHub release download")
 	}
 	return stageRelease(root, Source{Directory: dir}, release)
+}
+
+// UpdateAssetName is the release file name of a platform upgrade package.
+// Full portable bundles use the "kiro-gateway_portable-" prefix instead.
+func UpdateAssetName(version, goos, arch string) string {
+	return fmt.Sprintf("kiro-gateway_update_%s_%s_%s.zip", version, goos, arch)
+}
+
+// updateAssetName accepts the current name and the pre-0.4.24 name
+// "kiro-gateway_<version>_<os>_<arch>.zip" for the same version and platform.
+func updateAssetName(file, version, goos, arch string) bool {
+	return file == UpdateAssetName(version, goos, arch) ||
+		file == fmt.Sprintf("kiro-gateway_%s_%s_%s.zip", version, goos, arch)
 }

@@ -1,6 +1,6 @@
 # Kiro Gateway
 
-从 Release 下载 `kiro-gateway_portable-<版本>_<系统>_<架构>` 安装包（Windows 为 `.zip`，Linux / macOS 为 `.tar.gz`；Apple 芯片选 `darwin_arm64`），解压到当前用户可写的本地目录。不要只拷贝可执行文件。`kiro-gateway_<版本>_<系统>_<架构>.zip` 是在线更新使用的升级包，也能解压运行，但 Linux / macOS 上需要先 `chmod u+x`。
+从 Release 下载 `kiro-gateway_portable-<版本>_<系统>_<架构>` 完整包（Windows 为 `.zip`，Linux / macOS 为 `.tar.gz`；Apple 芯片选 `darwin_arm64`），解压到当前用户可写的本地目录。不要只拷贝可执行文件。`kiro-gateway_update_<版本>_<系统>_<架构>.zip` 是在线更新使用的升级包，由网关自动下载，不需要手动获取。0.4.23 及更早版本的 Release 中，升级包名为 `kiro-gateway_<版本>_<系统>_<架构>.zip`。
 
 - Windows：双击 `kiro-gateway\kiro-gateway.exe`。
 - Linux / macOS：进入 `kiro-gateway` 目录，运行 `./kiro-gateway`。如缺少执行权限，先运行 `chmod u+x ./kiro-gateway`。
@@ -24,5 +24,7 @@
 在线更新由启动器负责。0.4.11 及更早的启动器需要一次手动迁移：完全退出网关并备份原安装目录，将新版完整包中 `kiro-gateway` 目录的**内容**放入原安装根目录，保留运行数据和备份。如果存在 `current.json`，退出时先将它备份并移出根目录，让新启动器加载随包提供的界面，而不是之前选中的旧版本。从新启动器启动；不要同时运行两个启动器。此后的在线升级会保留账号和设置。
 
 从 0.4.23 起，升级包的根目录和可执行文件统一命名为 `kiro-gateway`。0.4.22 及更早的启动器无法识别新格式，在线更新会在下载校验阶段失败，不会停止正在运行的网关。请按上一段的方式手动换成新版完整包一次，此后可继续在线更新。
+
+从 0.4.24 起，升级包改名为 `kiro-gateway_update_…`，与完整包 `kiro-gateway_portable-…` 区分。0.4.23 的启动器只识别旧的升级包名，在线更新到 0.4.24 时会在下载前报“unexpected platform asset filename”，正在运行的网关不受影响；请手动换成 0.4.24 完整包一次，此后可继续在线更新。
 
 许可证见 `LICENSE` 和 `dependency-notices`。

@@ -64,6 +64,7 @@ def main():
         out = Path(work) / dest.name
         feed = out / "update-feed"
         launcher = out / "windows-amd64" / PRODUCT / f"{PRODUCT}.exe"
+        installs = []
         for goos, arch in TARGETS:
             bundle = out / f"{goos}-{arch}" / PRODUCT
             bundle.mkdir(parents=True)
@@ -86,6 +87,7 @@ def main():
             archive = out / f"{PRODUCT}_portable-{args.version}_{goos}_{arch}.{suffix}"
             install_archive(bundle, archive, goos)
             Path(str(archive) + ".sha256").write_text(checksum(archive), encoding="ascii")
+            installs.append(archive)
 
         manifest = feed / "manifest.json"
         # Go's 64-byte Ed25519 private key stores the public key in its last 32 bytes.
@@ -113,6 +115,8 @@ if (!crypto.verify(null, Buffer.from(payload,'base64'), key, Buffer.from(signatu
             for p in [manifest, feed / "publisher-public-key.txt", checks, *assets]:
                 z.write(p, p.name)
         Path(str(archive) + ".sha256").write_text(checksum(archive), encoding="ascii")
+        # Release-page checksums: full install packages plus the signed upgrade packages.
+        (out / "SHA256SUMS.txt").write_text("".join(map(checksum, [*installs, *assets])), encoding="ascii")
         out.rename(dest)
     print(dest)
 
