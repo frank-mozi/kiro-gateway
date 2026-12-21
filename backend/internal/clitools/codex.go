@@ -211,7 +211,13 @@ func ensureCodexModelCatalog(doc map[string]any, slug string, meta *CodexModelMe
 
 	if idx, exists := seen[slug]; exists {
 		entry := deduped[idx].(map[string]any)
-		if meta != nil && len(meta.EffortLevels) > 0 && codexReasoningLevelsEmpty(entry["supported_reasoning_levels"]) {
+		if meta != nil && meta.EffortKnown {
+			// The live Kiro schema is authoritative: refresh levels on every
+			// save so newly declared or withdrawn efforts reach the picker.
+			if syncCodexReasoningLevels(entry, meta.EffortLevels) {
+				changed = true
+			}
+		} else if meta != nil && len(meta.EffortLevels) > 0 && codexReasoningLevelsEmpty(entry["supported_reasoning_levels"]) {
 			entry["supported_reasoning_levels"] = buildCodexReasoningLevels(meta.EffortLevels)
 			if def, _ := entry["default_reasoning_level"].(string); strings.TrimSpace(def) == "" {
 				entry["default_reasoning_level"] = defaultCodexReasoningLevel(meta.EffortLevels)
@@ -250,6 +256,55 @@ func codexReasoningLevelsEmpty(raw any) bool {
 	}
 	arr, ok := raw.([]any)
 	return ok && len(arr) == 0
+}
+
+// syncCodexReasoningLevels makes entry's supported_reasoning_levels match the
+// live levels, keeping any custom description of a level that remains, and
+// keeps default_reasoning_level valid. It reports whether the entry changed.
+func syncCodexReasoningLevels(entry map[string]any, levels []string) bool {
+	descs := map[string]string{}
+	var current []string
+	arr, isArr := entry["supported_reasoning_levels"].([]any)
+	for _, item := range arr {
+		m, ok := item.(map[string]any)
+		if !ok {
+			current = append(current, "")
+			continue
+		}
+		effort, _ := m["effort"].(string)
+		current = append(current, effort)
+		if desc, ok := m["description"].(string); ok && strings.TrimSpace(desc) != "" {
+			descs[effort] = desc
+		}
+	}
+	want := buildCodexReasoningLevels(levels)
+	efforts := make([]string, 0, len(want))
+	for _, item := range want {
+		m := item.(map[string]any)
+		effort := m["effort"].(string)
+		efforts = append(efforts, effort)
+		if desc, ok := descs[effort]; ok {
+			m["description"] = desc
+		}
+	}
+
+	changed := false
+	if !isArr || !slices.Equal(current, efforts) {
+		entry["supported_reasoning_levels"] = want
+		changed = true
+	}
+	def, hasDef := entry["default_reasoning_level"].(string)
+	switch {
+	case len(efforts) == 0:
+		if _, has := entry["default_reasoning_level"]; has {
+			delete(entry, "default_reasoning_level")
+			changed = true
+		}
+	case !hasDef || !slices.Contains(efforts, def):
+		entry["default_reasoning_level"] = defaultCodexReasoningLevel(efforts)
+		changed = true
+	}
+	return changed
 }
 
 func isZeroPriority(raw any) bool {
